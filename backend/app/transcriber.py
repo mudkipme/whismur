@@ -7,6 +7,7 @@ is naturally serialized.
 """
 from __future__ import annotations
 
+import gc
 import logging
 from typing import Callable, List, Optional
 
@@ -57,6 +58,22 @@ class Transcriber:
         self._model: Optional[WhisperModel] = None
         self._model_name: Optional[str] = None
 
+    def is_loaded(self) -> bool:
+        return self._model is not None
+
+    def _free(self) -> None:
+        """Release the current model's VRAM.
+
+        Dropping the only reference lets CPython refcounting run the
+        CTranslate2 destructor immediately; gc.collect() also reclaims any
+        reference cycles so the device memory is returned right away.
+        """
+        if self._model is not None:
+            logger.info("Freeing model %s from VRAM", self._model_name)
+        self._model = None
+        self._model_name = None
+        gc.collect()
+
     def _load(self, model_name: str) -> WhisperModel:
         if self._model is not None and self._model_name == model_name:
             return self._model
@@ -66,9 +83,10 @@ class Transcriber:
                 "No CUDA device available. Whismur requires an NVIDIA GPU."
             )
 
-        # Drop the previous model first to free VRAM before loading the next.
-        self._model = None
-        self._model_name = None
+        # Free the previous model's VRAM *before* allocating the next one, so
+        # switching models doesn't transiently hold both in memory (avoids OOM
+        # when going e.g. large-v3 -> large-v3).
+        self._free()
 
         logger.info("Loading model %s on cuda (%s)", model_name, settings.compute_type)
         model = WhisperModel(
@@ -83,8 +101,7 @@ class Transcriber:
         return model
 
     def unload(self) -> None:
-        self._model = None
-        self._model_name = None
+        self._free()
 
     def transcribe(
         self,

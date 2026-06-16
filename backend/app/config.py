@@ -24,8 +24,9 @@ class Settings(BaseSettings):
     """CTranslate2 compute type. float16 is the standard GPU choice."""
 
     # --- Worker ------------------------------------------------------------
-    keep_model_loaded: bool = True
-    """Keep the most-recently-used model resident in VRAM between tasks."""
+    idle_unload_seconds: int = 300
+    """Free the model from VRAM after this many seconds with no running task.
+    Set to 0 (or negative) to keep the model resident indefinitely."""
 
     # --- Static frontend ---------------------------------------------------
     static_dir: Path = Path(__file__).resolve().parent.parent / "static"

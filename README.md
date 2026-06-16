@@ -76,7 +76,7 @@ Environment variables (prefix `WHISMUR_`):
 | `WHISMUR_DATA_DIR`       | `/data`     | Root for db, models, uploads, outputs        |
 | `WHISMUR_DEFAULT_MODEL`  | `large-v3`  | Default model for new tasks                  |
 | `WHISMUR_COMPUTE_TYPE`   | `float16`   | CTranslate2 compute type                     |
-| `WHISMUR_KEEP_MODEL_LOADED` | `true`   | Keep the last model resident in VRAM         |
+| `WHISMUR_IDLE_UNLOAD_SECONDS` | `300`  | Free model VRAM after N idle seconds (0 = never) |
 
 ## REST API
 

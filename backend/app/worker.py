@@ -122,7 +122,18 @@ class Worker:
 
     def _loop(self) -> None:
         while self._running:
-            task_id = self._queue.get()
+            # Wake up after the idle period (if configured) so we can release
+            # VRAM when no task has been queued for a while.
+            timeout = settings.idle_unload_seconds
+            try:
+                task_id = self._queue.get(timeout=timeout if timeout > 0 else None)
+            except queue.Empty:
+                if transcriber.is_loaded():
+                    logger.info(
+                        "Idle for %ss with no task — freeing model VRAM", timeout
+                    )
+                    transcriber.unload()
+                continue
             if task_id == "__stop__":
                 break
             try:
