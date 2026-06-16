@@ -1,0 +1,39 @@
+"""Model management endpoints: list / download / delete."""
+from __future__ import annotations
+
+from typing import List
+
+from fastapi import APIRouter, HTTPException
+
+from .. import model_manager
+from ..events import broker
+from ..schemas import MessageResponse, ModelInfo
+
+router = APIRouter(prefix="/api/models", tags=["models"])
+
+
+@router.get("", response_model=List[ModelInfo])
+async def list_models() -> List[ModelInfo]:
+    return model_manager.list_models()
+
+
+@router.post("/{name}/download", response_model=MessageResponse)
+async def download_model(name: str) -> MessageResponse:
+    try:
+        model_manager.start_download(name)
+    except KeyError:
+        raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
+    broker.publish({"event": "models"})
+    return MessageResponse(message=f"Downloading '{name}'")
+
+
+@router.delete("/{name}", response_model=MessageResponse)
+async def delete_model(name: str) -> MessageResponse:
+    if name not in model_manager.MODEL_REPOS:
+        raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
+    if model_manager.is_downloading(name):
+        raise HTTPException(status_code=409, detail="Model is currently downloading")
+    if not model_manager.delete_model(name):
+        raise HTTPException(status_code=404, detail="Model is not downloaded")
+    broker.publish({"event": "models"})
+    return MessageResponse(message=f"Deleted '{name}'")

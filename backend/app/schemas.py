@@ -1,0 +1,74 @@
+"""Enums and API request/response models."""
+from __future__ import annotations
+
+import enum
+from datetime import datetime
+from typing import Any, Optional
+
+from pydantic import BaseModel
+
+
+class TaskStatus(str, enum.Enum):
+    QUEUED = "queued"
+    DOWNLOADING = "downloading"  # fetching source (upload decode / yt-dlp)
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class SourceType(str, enum.Enum):
+    UPLOAD = "upload"        # uploaded audio/video file
+    URL = "url"             # yt-dlp supported URL
+    MICROPHONE = "microphone"  # recorded blob (handled like an upload)
+
+
+class OutputFormat(str, enum.Enum):
+    TXT = "txt"
+    SRT = "srt"
+    VTT = "vtt"
+
+
+# --- API responses --------------------------------------------------------
+
+class TaskOut(BaseModel):
+    id: str
+    status: TaskStatus
+    source_type: SourceType
+    source_name: str
+    model: str
+    output_format: OutputFormat
+    language: Optional[str] = None  # detected (or forced) language code
+    language_probability: Optional[float] = None
+    progress: float = 0.0  # 0.0 .. 1.0
+    audio_duration: Optional[float] = None
+    error: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+    result_available: bool = False
+    result_url: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class TaskCreateResponse(BaseModel):
+    id: str
+    status: TaskStatus
+
+
+class ModelInfo(BaseModel):
+    name: str
+    downloaded: bool
+    downloading: bool = False
+    download_progress: Optional[float] = None
+    size_bytes: Optional[int] = None
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+class GpuInfo(BaseModel):
+    available: bool
+    device_count: int
+    compute_type: str

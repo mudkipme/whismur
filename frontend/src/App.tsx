@@ -1,0 +1,71 @@
+import type { ReactNode } from "react";
+import { NavLink, Route, Routes } from "react-router-dom";
+import { AudioLines, Boxes, ListChecks } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { useEventStream } from "@/hooks/useEventStream";
+import TasksPage from "@/pages/TasksPage";
+import ModelsPage from "@/pages/ModelsPage";
+
+function NavItem({
+  to,
+  icon: Icon,
+  children,
+}: {
+  to: string;
+  icon: typeof ListChecks;
+  children: ReactNode;
+}) {
+  return (
+    <NavLink
+      to={to}
+      end
+      className={({ isActive }) =>
+        cn(
+          "inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+          isActive
+            ? "bg-secondary text-secondary-foreground"
+            : "text-muted-foreground hover:text-foreground",
+        )
+      }
+    >
+      <Icon className="h-4 w-4" />
+      {children}
+    </NavLink>
+  );
+}
+
+export default function App() {
+  // Single SSE connection for the whole app — keeps caches live.
+  useEventStream();
+
+  return (
+    <div className="min-h-screen bg-background">
+      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+          <div className="flex items-center gap-2">
+            <AudioLines className="h-6 w-6 text-primary" />
+            <span className="text-lg font-semibold tracking-tight">
+              Whismur
+            </span>
+          </div>
+          <nav className="flex items-center gap-1">
+            <NavItem to="/" icon={ListChecks}>
+              Tasks
+            </NavItem>
+            <NavItem to="/models" icon={Boxes}>
+              Models
+            </NavItem>
+          </nav>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl px-4 py-6">
+        <Routes>
+          <Route path="/" element={<TasksPage />} />
+          <Route path="/models" element={<ModelsPage />} />
+        </Routes>
+      </main>
+    </div>
+  );
+}

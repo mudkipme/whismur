@@ -1,0 +1,19 @@
+# Frontend
+frontend/node_modules
+frontend/dist
+
+# Python
+**/__pycache__
+**/*.pyc
+backend/.venv
+.venv
+
+# Local state / data
+data
+*.db
+
+# Tooling
+.git
+.agents
+*.md
+!backend/requirements.txt

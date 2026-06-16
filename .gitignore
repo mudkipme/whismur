@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+backend/.venv/
+
+# Node / frontend
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+.vite/
+*.local
+
+# Local runtime state
+data/
+*.db
+
+# Env
+.env
+
+# Editor / OS
+.DS_Store
+*.log
+
+# Agent tooling
+.agents
+.claude
+skills-lock.json
