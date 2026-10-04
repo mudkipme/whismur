@@ -15,8 +15,8 @@ RUN npm run build   # -> /frontend/dist
 # ---------------------------------------------------------------------------
 # Stage 2 — CUDA runtime with Python, ffmpeg, faster-whisper
 # ---------------------------------------------------------------------------
-# CUDA 12.4 + cuDNN 9 runtime — matches CTranslate2 (faster-whisper) GPU reqs.
-FROM nvidia/cuda:12.4.1-cudnn-runtime-ubuntu22.04 AS runtime
+# CUDA 12.6 + cuDNN 9 supports both CTranslate2 and the pinned PyTorch wheel.
+FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -26,15 +26,27 @@ ENV DEBIAN_FRONTEND=noninteractive \
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 \
         python3-pip \
+        python3-venv \
         ffmpeg \
         ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+RUN python3 -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
 
 # Python dependencies first for better layer caching.
 COPY backend/requirements.txt ./requirements.txt
 RUN python3 -m pip install --no-cache-dir -r requirements.txt
+
+# Set to 0 for a smaller Whisper-only image. Weights are always downloaded
+# explicitly through Models, never baked into the container.
+ARG INSTALL_TRANSFORMERS=1
+COPY backend/requirements-transformers.txt ./requirements-transformers.txt
+RUN if [ "$INSTALL_TRANSFORMERS" = "1" ]; then \
+      python3 -m pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu126 && \
+      python3 -m pip install --no-cache-dir -r requirements-transformers.txt; \
+    fi
 
 # Pull the newest yt-dlp on every build (busts the cache via the date arg) so
 # URL ingestion keeps working as sites change their players.

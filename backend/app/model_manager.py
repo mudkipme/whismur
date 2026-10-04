@@ -1,134 +1,154 @@
-"""Manage faster-whisper model downloads.
-
-Models live in the HuggingFace cache layout under ``settings.models_dir`` so
-that ``WhisperModel(local_files_only=True, download_root=models_dir)`` can find
-them without ever hitting the network during a transcription task.
-"""
+"""Explicit downloads and offline, complete-snapshot resolution for every engine."""
 from __future__ import annotations
 
+import json
 import logging
 import shutil
 import threading
 from pathlib import Path
-from typing import Dict, List, Optional
 
 from huggingface_hub import snapshot_download
 
+from .catalog import CATALOG, runtime_available
 from .config import settings
+from .events import broker
 from .schemas import ModelInfo
 
 logger = logging.getLogger(__name__)
-
-# faster-whisper's canonical name -> HF repo id mapping.
-try:
-    from faster_whisper.utils import _MODELS as _FW_MODELS  # type: ignore
-    from faster_whisper.utils import available_models as _fw_available
-    MODEL_REPOS: Dict[str, str] = dict(_FW_MODELS)
-    MODEL_NAMES: List[str] = list(_fw_available())
-except Exception:  # pragma: no cover - fallback if internals change
-    MODEL_REPOS = {
-        "tiny": "Systran/faster-whisper-tiny",
-        "base": "Systran/faster-whisper-base",
-        "small": "Systran/faster-whisper-small",
-        "medium": "Systran/faster-whisper-medium",
-        "large-v1": "Systran/faster-whisper-large-v1",
-        "large-v2": "Systran/faster-whisper-large-v2",
-        "large-v3": "Systran/faster-whisper-large-v3",
-    }
-    MODEL_NAMES = list(MODEL_REPOS)
-
-
-# name -> {"progress": Optional[float], "error": Optional[str]}
-_downloads: Dict[str, dict] = {}
+MODEL_REPOS = {name: spec.repo for name, spec in CATALOG.items()}
+MODEL_NAMES = list(CATALOG)
+_downloads: dict[str, dict] = {}
 _lock = threading.Lock()
 
 
-def _cache_dirname(repo_id: str) -> str:
-    return "models--" + repo_id.replace("/", "--")
-
-
-def _model_dir(name: str) -> Optional[Path]:
+def _model_dir(name: str) -> Path | None:
     repo = MODEL_REPOS.get(name)
-    if not repo:
+    return settings.models_dir / ("models--" + repo.replace("/", "--")) if repo else None
+
+
+def _manifest(name: str) -> Path:
+    return settings.models_dir / ".whismur" / f"{name}.json"
+
+
+def model_path(name: str) -> Path | None:
+    directory = _model_dir(name)
+    if directory is None:
         return None
-    return settings.models_dir / _cache_dirname(repo)
+    manifest = _manifest(name)
+    if manifest.exists():
+        try:
+            record = json.loads(manifest.read_text())
+            snapshot = directory / "snapshots" / record["revision"]
+            if record["files"] and all((snapshot / f).is_file() for f in record["files"]):
+                return snapshot
+        except (OSError, ValueError, KeyError):
+            pass
+        return None
+    # Preserve models downloaded by older Whismur versions. Resolve only main,
+    # not an arbitrary old or half-downloaded snapshot.
+    if CATALOG[name].engine == "faster-whisper":
+        try:
+            revision = (directory / "refs" / "main").read_text().strip()
+            snapshot = directory / "snapshots" / revision
+            if all((snapshot / f).is_file() for f in ("model.bin", "config.json", "tokenizer.json")) and any(snapshot.glob("vocabulary.*")):
+                return snapshot
+        except OSError:
+            pass
+    return None
 
 
 def is_downloaded(name: str) -> bool:
-    d = _model_dir(name)
-    if d is None:
-        return False
-    snapshots = d / "snapshots"
-    if not snapshots.exists():
-        return False
-    return any((s / "model.bin").exists() for s in snapshots.iterdir())
+    return model_path(name) is not None
 
 
 def _dir_size(path: Path) -> int:
-    total = 0
-    for p in path.rglob("*"):
-        if p.is_file() and not p.is_symlink():
-            total += p.stat().st_size
-    return total
+    return sum(p.stat().st_size for p in path.rglob("*") if p.is_file() and not p.is_symlink())
 
 
-def list_models() -> List[ModelInfo]:
-    out: List[ModelInfo] = []
+def list_models() -> list[ModelInfo]:
     with _lock:
         downloads = dict(_downloads)
-    for name in MODEL_NAMES:
+    out = []
+    for name, spec in CATALOG.items():
         downloaded = is_downloaded(name)
-        dl = downloads.get(name)
-        size = None
-        if downloaded:
-            d = _model_dir(name)
-            if d is not None:
-                size = _dir_size(d)
-        out.append(
-            ModelInfo(
-                name=name,
-                downloaded=downloaded,
-                downloading=dl is not None,
-                download_progress=dl.get("progress") if dl else None,
-                size_bytes=size,
-            )
-        )
+        dl = next((state for alias, state in downloads.items()
+                   if MODEL_REPOS[alias] == spec.repo and state.get("error") is None),
+                  downloads.get(name, {}))
+        directory = _model_dir(name)
+        out.append(ModelInfo(
+            name=name, downloaded=downloaded,
+            downloading=bool(dl) and dl.get("error") is None,
+            download_progress=dl.get("progress"), download_error=dl.get("error"),
+            size_bytes=_dir_size(directory) if downloaded else None,
+            engine=spec.engine, description=spec.description, languages=list(spec.languages),
+            supports_language_hint=spec.language_hint,
+            output_formats=["txt", "srt", "vtt"] if spec.timestamps else ["txt"],
+            license=spec.license, model_url=f"https://huggingface.co/{spec.repo}",
+            vram_estimate=spec.vram, recommended=spec.recommended,
+            runtime_available=runtime_available(spec), is_default=name == settings.default_model,
+        ))
     return out
 
 
 def is_downloading(name: str) -> bool:
     with _lock:
-        return name in _downloads
+        return any(MODEL_REPOS.get(alias) == MODEL_REPOS.get(name) and not state.get("error")
+                   for alias, state in _downloads.items())
 
 
 def _run_download(name: str) -> None:
-    repo = MODEL_REPOS[name]
+    spec = CATALOG[name]
     try:
-        snapshot_download(repo_id=repo, cache_dir=str(settings.models_dir))
-        logger.info("Downloaded model %s", name)
+        # Avoid duplicate .nemo/GGUF/PyTorch weights in repositories which offer
+        # multiple runtimes. Never download or execute remote Python code.
+        patterns = ["*.json", "*.txt", "*.model", "*.jinja", "*.safetensors", "README.md", "LICENSE*", "NOTICE*"]
+        if spec.engine == "faster-whisper":
+            patterns += ["model.bin", "vocabulary.*"]
+        snapshot = Path(snapshot_download(
+            repo_id=spec.repo, cache_dir=str(settings.models_dir), allow_patterns=patterns,
+        ))
+        files = [str(p.relative_to(snapshot)) for p in snapshot.rglob("*") if p.is_file()]
+        if "config.json" not in files or not any(f == "model.bin" or f.endswith(".safetensors") for f in files):
+            raise RuntimeError("Downloaded snapshot is missing model weights or configuration")
+        manifest = _manifest(name)
+        manifest.parent.mkdir(exist_ok=True)
+        temporary = manifest.with_suffix(".tmp")
+        temporary.write_text(json.dumps({"revision": snapshot.name, "files": files}))
+        temporary.replace(manifest)
         with _lock:
             _downloads.pop(name, None)
-    except Exception as exc:  # pragma: no cover - network/runtime errors
+        logger.info("Downloaded model %s", name)
+    except Exception as exc:
         logger.exception("Failed to download model %s", name)
         with _lock:
             _downloads[name] = {"progress": None, "error": str(exc)}
+    finally:
+        broker.publish({"event": "models"})
 
 
 def start_download(name: str) -> None:
-    if name not in MODEL_REPOS:
+    if name not in CATALOG:
         raise KeyError(name)
     with _lock:
-        if name in _downloads and _downloads[name].get("error") is None:
-            return  # already in progress
+        # Aliases can point to the same cache directory.
+        if any(MODEL_REPOS[n] == MODEL_REPOS[name] and not dl.get("error") for n, dl in _downloads.items()):
+            return
+        if is_downloaded(name):
+            return
         _downloads[name] = {"progress": None, "error": None}
     threading.Thread(target=_run_download, args=(name,), daemon=True).start()
 
 
 def delete_model(name: str) -> bool:
-    d = _model_dir(name)
-    if d is None or not d.exists():
-        return False
-    shutil.rmtree(d, ignore_errors=True)
+    directory = _model_dir(name)
     with _lock:
-        _downloads.pop(name, None)
+        aliases = [n for n in CATALOG if MODEL_REPOS[n] == MODEL_REPOS[name]]
+        if any(n in _downloads and not _downloads[n].get("error") for n in aliases):
+            raise ValueError("Model is currently downloading")
+        if directory is None or not directory.exists():
+            return False
+        shutil.rmtree(directory)
+        for alias in aliases:
+            _manifest(alias).unlink(missing_ok=True)
+            _downloads.pop(alias, None)
     return True

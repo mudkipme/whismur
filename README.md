@@ -1,23 +1,26 @@
 # Whismur
 
-A modern, GPU-accelerated transcription service that bridges
-[faster-whisper](https://github.com/SYSTRAN/faster-whisper) to both a **REST API**
-and a **React web UI**.
+A local, GPU-accelerated transcription service with a **REST API** and a **React web UI**.
+Supports faster-whisper, Qwen3-ASR, Parakeet TDT v3, and Granite Speech TurboCTC.
+
+For **English and Mandarin on an RTX 3060**, use **Qwen3-ASR 1.7B** for text
+accuracy, **Qwen3-ASR 0.6B** for more memory headroom, or **Whisper large-v3-turbo**
+for subtitles. See the [2026 model comparison and project review](docs/asr-models-2026.md).
 
 - 🎬 Transcribe **uploaded audio/video** (anything ffmpeg can decode), any
   **URL supported by yt-dlp**, or a **microphone** recording.
 - 🌍 **Automatic language detection** (or force a language).
-- 📝 Output as **txt**, **srt**, or **vtt**.
+- 📝 **TXT** for all models; **SRT/VTT** for Whisper and Parakeet (native timestamps).
 - 📦 **Manage model downloads** (tiny → large-v3 and more) from the UI or API.
 - 📊 **Live progress** over Server-Sent Events; list running/completed tasks.
 - ⏹️ **Cancel** running tasks and **download** results.
-- ⚡ **NVIDIA GPU only** (CUDA + cuDNN via CTranslate2, `float16`).
+- ⚡ **NVIDIA GPU only**; one model and one inference batch at a time.
 
 ## Architecture
 
 ```
 frontend/   React + Vite + TypeScript + Tailwind + shadcn/ui
-backend/    FastAPI + SQLModel (SQLite) + faster-whisper
+backend/    FastAPI + SQLModel (SQLite) + CTranslate2 / Transformers
               ├─ a single serialized, cancellable GPU worker thread
               ├─ yt-dlp for URL ingestion, ffmpeg for decoding
               └─ SSE event stream for live task/model updates
@@ -36,7 +39,7 @@ docker compose up --build
 ```
 
 Then open <http://localhost:8000>. First, visit **Models** and download a model
-(e.g. `large-v3`), then create a transcription on the **Tasks** page.
+(e.g. `large-v3-turbo` for subtitles or `qwen3-asr-0.6b` for text), then create a transcription on the **Tasks** page.
 
 State (SQLite db, downloaded models, uploads, outputs) is persisted in the
 `whismur-data` Docker volume mounted at `/data`.
@@ -56,6 +59,9 @@ docker run --gpus all -p 8000:8000 -v whismur-data:/data whismur
 cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+# Optional: Qwen3-ASR, Parakeet and Granite (included by default in Docker)
+pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu126
+pip install -r requirements-transformers.txt
 WHISMUR_DATA_DIR=./data uvicorn app.main:app --reload --port 8000
 ```
 
@@ -74,8 +80,9 @@ Environment variables (prefix `WHISMUR_`):
 | Variable                 | Default     | Description                                  |
 | ------------------------ | ----------- | -------------------------------------------- |
 | `WHISMUR_DATA_DIR`       | `/data`     | Root for db, models, uploads, outputs        |
-| `WHISMUR_DEFAULT_MODEL`  | `large-v3`  | Default model for new tasks                  |
-| `WHISMUR_COMPUTE_TYPE`   | `float16`   | CTranslate2 compute type                     |
+| `WHISMUR_DEFAULT_MODEL`  | `large-v3-turbo` | Default model for new tasks                  |
+| `WHISMUR_COMPUTE_TYPE`   | `int8_float16` | CTranslate2 compute type (Whisper only)                     |
+| `WHISMUR_CHUNK_SECONDS` | `20` | Transformer audio chunks, 5–30 seconds; smaller uses less VRAM |
 | `WHISMUR_IDLE_UNLOAD_SECONDS` | `300`  | Free model VRAM after N idle seconds (0 = never) |
 
 ## REST API
@@ -109,3 +116,83 @@ curl -F source_type=url -F model=large-v3 -F output_format=vtt \
 ```
 
 Language is auto-detected by default; pass `-F language=en` to force one.
+
+## New model setup and behavior
+
+Docker installs the Transformers runtime by default. For a smaller Whisper-only
+image, build with `docker build --build-arg INSTALL_TRANSFORMERS=0 -t whismur .`.
+Local development uses Python 3.10+; Python 3.12 is used in the container.
+Use an NVIDIA driver compatible with CUDA 12.6. Confirm `nvidia-smi` works on the
+host and GPU passthrough works in Docker before transcribing.
+
+Download weights explicitly from **Models**. Transcription uses complete local
+snapshots only, with remote model code disabled. Qwen's official `-hf`
+checkpoints use native Transformers 5.16.0; the separate `qwen-asr`, NeMo, vLLM,
+FlashAttention and forced-aligner packages are not required.
+
+- **Qwen3-ASR:** TXT only in this integration. Its separate forced aligner is not
+  installed; subtitle requests are rejected rather than given artificial times.
+- **Parakeet:** TXT/SRT/VTT with native token timings grouped into cues; automatic
+  language selection only. It does not expose a detected language label here.
+- **Granite:** English-only TXT. The Apache-2.0 model is used, not the NC variant.
+- Language confidence is `null` when the backend does not provide a score.
+- The language selector offers auto-detection, English and Mandarin hints
+  where supported; the API accepts other model-supported language codes. Review
+  mixed-language output carefully: our Qwen smoke test omitted short Mandarin
+  passages embedded in longer English chunks. See the model comparison for results.
+- Transformer audio is decoded to temporary disk storage, then processed one
+  chunk at a time. Quiet boundaries are preferred, but continuous speech may be
+  split mid-word. Test long recordings for boundary errors. Temporary PCM uses
+  about 115 MB per hour; ensure the container's temporary disk has room.
+- Cancellation is checked during decoding, between chunks, and during Qwen token
+  generation. Model loading and Parakeet/Granite inference cannot be interrupted
+  mid-call. Switching models and idle timeout release the previous model's VRAM.
+
+Example Mandarin transcription:
+
+```bash
+curl -X POST http://localhost:8000/api/models/qwen3-asr-0.6b/download
+# Wait until GET /api/models reports downloaded: true.
+curl -F source_type=upload -F model=qwen3-asr-0.6b -F output_format=txt \
+     -F language=zh -F file=@mandarin.wav http://localhost:8000/api/tasks
+```
+
+If CUDA runs out of memory, close other GPU workloads, use Qwen 0.6B, or lower
+`WHISMUR_CHUNK_SECONDS` to `10`. Whisper uses `WHISMUR_COMPUTE_TYPE`; Transformers
+uses BF16 for Qwen on the RTX 3060 and FP32 for the small acoustic-only models.
+Memory estimates in the UI are planning estimates, not measurements or guarantees.
+
+## Validation
+
+```bash
+cd backend
+pip install pytest httpx
+# Install both requirements files for all adapter tests.
+python -m pytest tests -q
+cd ../frontend
+npm run build
+```
+
+Tests cover local cache completeness, failed-download retry/events, capability
+validation, bounded audio decoding, cancellation, native subtitle offsets, model
+switching, and Mandarin output handling. GPU inference needs a separate smoke test
+with downloaded weights and representative English/Mandarin audio.
+
+To measure your own recordings (run from `backend`, with a writable
+`WHISMUR_DATA_DIR` and the optional runtime installed):
+
+```bash
+python scripts/benchmark_asr.py --model qwen3-asr-0.6b --audio speech.wav --download
+```
+
+This reports load and inference time separately and samples per-process VRAM
+with `nvidia-smi`. Sampling can miss brief peaks; it is not a hard memory limit.
+
+The integration was smoke-tested on an RTX 3060 with all five selected checkpoints,
+including separate English/Mandarin recordings. See the comparison document for
+sampled VRAM and mixed-language limitations. The Docker image was not built in
+this review; its pinned CUDA Python runtime was tested locally.
+
+Previously downloaded verification weights can be reused for local development:
+from `backend`, run with `WHISMUR_DATA_DIR=../data/asr-verification`. They are
+outside version control and are not automatically copied into the Docker volume.

@@ -210,6 +210,7 @@ class Worker:
         except Exception as exc:
             logger.exception("Transcription failed for task %s", task_id)
             self._update(task_id, status=TaskStatus.FAILED, error=str(exc))
+            transcriber.unload()
             return
 
         # 3. Render and persist the result file.

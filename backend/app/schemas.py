@@ -62,6 +62,18 @@ class ModelInfo(BaseModel):
     downloading: bool = False
     download_progress: Optional[float] = None
     size_bytes: Optional[int] = None
+    download_error: Optional[str] = None
+    engine: str
+    description: str
+    languages: list[str]
+    supports_language_hint: bool
+    output_formats: list[str]
+    license: str
+    model_url: str
+    vram_estimate: str
+    recommended: bool
+    runtime_available: bool
+    is_default: bool
 
 
 class MessageResponse(BaseModel):

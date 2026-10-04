@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from sqlmodel import select
 
 from .. import model_manager
+from ..catalog import CATALOG, runtime_available, validate_options
 from ..config import settings
 from ..db import session_scope
 from ..events import broker
@@ -57,6 +58,15 @@ async def create_task(
     url: Optional[str] = Form(None),
 ) -> TaskCreateResponse:
     model = model or settings.default_model
+    if model not in CATALOG:
+        raise HTTPException(status_code=400, detail=f"Unknown model '{model}'")
+    language = _normalize_language(language)
+    try:
+        validate_options(model, output_format.value, language)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not runtime_available(CATALOG[model]):
+        raise HTTPException(status_code=400, detail="Install backend/requirements-transformers.txt and restart to use this model.")
     if not model_manager.is_downloaded(model):
         raise HTTPException(
             status_code=400,

@@ -37,6 +37,18 @@ export interface ModelInfo {
   downloading: boolean;
   download_progress?: number | null;
   size_bytes?: number | null;
+  download_error?: string | null;
+  engine: string;
+  description: string;
+  languages: string[];
+  supports_language_hint: boolean;
+  output_formats: OutputFormat[];
+  license: string;
+  model_url: string;
+  vram_estimate: string;
+  recommended: boolean;
+  runtime_available: boolean;
+  is_default: boolean;
 }
 
 export interface GpuInfo {

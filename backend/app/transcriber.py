@@ -1,6 +1,6 @@
-"""faster-whisper (CTranslate2) inference — GPU only.
+"""Serialized faster-whisper / native Transformers inference — GPU only.
 
-A single process-wide :class:`Transcriber` lazily loads one ``WhisperModel`` at
+A single process-wide :class:`Transcriber` lazily loads one ASR model at
 a time and keeps it resident (optionally) so consecutive tasks using the same
 model don't pay reload cost. The GPU worker is the only caller, so model access
 is naturally serialized.
@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import gc
 import logging
+import sys
 from typing import Callable, List, Optional
 
 import ctranslate2
 from faster_whisper import WhisperModel
 
 from .config import settings
+from .catalog import CATALOG, validate_options
+from .model_manager import model_path
 from .subtitles import Segment
 
 logger = logging.getLogger(__name__)
@@ -43,8 +46,8 @@ class TranscriptionResult:
     def __init__(
         self,
         segments: List[Segment],
-        language: str,
-        language_probability: float,
+        language: Optional[str],
+        language_probability: Optional[float],
         duration: float,
     ) -> None:
         self.segments = segments
@@ -55,7 +58,7 @@ class TranscriptionResult:
 
 class Transcriber:
     def __init__(self) -> None:
-        self._model: Optional[WhisperModel] = None
+        self._model = None
         self._model_name: Optional[str] = None
 
     def is_loaded(self) -> bool:
@@ -73,8 +76,11 @@ class Transcriber:
         self._model = None
         self._model_name = None
         gc.collect()
+        torch = sys.modules.get("torch")
+        if torch is not None and torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
-    def _load(self, model_name: str) -> WhisperModel:
+    def _load(self, model_name: str):
         if self._model is not None and self._model_name == model_name:
             return self._model
 
@@ -88,9 +94,18 @@ class Transcriber:
         # when going e.g. large-v3 -> large-v3).
         self._free()
 
+        path = model_path(model_name)
+        if path is None:
+            raise RuntimeError(f"Model '{model_name}' is missing or incomplete. Download it again.")
+        if CATALOG[model_name].engine != "faster-whisper":
+            from .transformer_backend import TransformerBackend
+            self._model = TransformerBackend(model_name, path)
+            self._model_name = model_name
+            return self._model
+
         logger.info("Loading model %s on cuda (%s)", model_name, settings.compute_type)
         model = WhisperModel(
-            model_size_or_path=model_name,
+            model_size_or_path=str(path),
             device="cuda",
             compute_type=settings.compute_type,
             download_root=str(settings.models_dir),
@@ -118,7 +133,16 @@ class Transcriber:
         ``should_cancel`` is polled per segment; returning True raises
         :class:`CancelledError`.
         """
+        def check_cancel():
+            if should_cancel is not None and should_cancel():
+                raise CancelledError()
+
+        check_cancel()
+        validate_options(model_name, "txt", language)
         model = self._load(model_name)
+        check_cancel()
+        if CATALOG[model_name].engine != "faster-whisper":
+            return TranscriptionResult(*model.transcribe(audio_path, language, on_progress, check_cancel))
 
         segments_gen, info = model.transcribe(
             audio_path,
@@ -131,12 +155,12 @@ class Transcriber:
         duration = float(info.duration or 0.0)
         results: List[Segment] = []
         for seg in segments_gen:
-            if should_cancel is not None and should_cancel():
-                raise CancelledError()
+            check_cancel()
             results.append(Segment(start=seg.start, end=seg.end, text=seg.text))
             if on_progress is not None and duration > 0:
                 on_progress(min(seg.end / duration, 1.0))
 
+        check_cancel()
         if on_progress is not None:
             on_progress(1.0)
 

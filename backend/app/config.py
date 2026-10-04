@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import Field
 
 
 class Settings(BaseSettings):
@@ -19,9 +20,11 @@ class Settings(BaseSettings):
     """Root for all mutable state (db, models, uploads, outputs)."""
 
     # --- Transcription defaults -------------------------------------------
-    default_model: str = "large-v3"
-    compute_type: str = "float16"
-    """CTranslate2 compute type. float16 is the standard GPU choice."""
+    default_model: str = "large-v3-turbo"
+    compute_type: str = "int8_float16"
+    """CTranslate2 compute type; int8_float16 reduces Whisper's VRAM use."""
+    chunk_seconds: int = Field(default=20, ge=5, le=30)
+    """Bound Transformer inference memory; one audio chunk per batch."""
 
     # --- Worker ------------------------------------------------------------
     idle_unload_seconds: int = 300

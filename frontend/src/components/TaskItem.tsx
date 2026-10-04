@@ -35,12 +35,6 @@ const STATUS_VARIANT: Record<
   cancelled: "outline",
 };
 
-const STATUS_CLASS: Partial<Record<TaskStatus, string>> = {
-  running: "bg-blue-600 text-white hover:bg-blue-600/90",
-  completed: "bg-emerald-600 text-white hover:bg-emerald-600/90",
-  downloading: "bg-amber-500 text-white hover:bg-amber-500/90",
-};
-
 export function TaskItem({ task }: { task: Task }) {
   const queryClient = useQueryClient();
 
@@ -79,7 +73,6 @@ export function TaskItem({ task }: { task: Task }) {
               </span>
               <Badge
                 variant={STATUS_VARIANT[task.status]}
-                className={STATUS_CLASS[task.status]}
               >
                 {task.status}
               </Badge>

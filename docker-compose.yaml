@@ -12,8 +12,9 @@ services:
       - whismur-data:/data
     environment:
       WHISMUR_DATA_DIR: /data
-      WHISMUR_DEFAULT_MODEL: large-v3
-      WHISMUR_COMPUTE_TYPE: float16
+      WHISMUR_DEFAULT_MODEL: large-v3-turbo
+      WHISMUR_COMPUTE_TYPE: int8_float16
+      WHISMUR_CHUNK_SECONDS: 20
     # NVIDIA GPU passthrough (requires the NVIDIA Container Toolkit).
     deploy:
       resources:

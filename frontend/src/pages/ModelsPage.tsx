@@ -12,7 +12,7 @@ import {
 } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { humanizeBytes } from "@/lib/format";
 
@@ -32,7 +32,7 @@ function GpuStatus() {
 
   if (data?.available) {
     return (
-      <Badge className="gap-1 bg-emerald-600 text-white hover:bg-emerald-600/90">
+      <Badge variant="secondary" className="gap-1">
         <Zap className="h-3 w-3" />
         GPU: {data.device_count}× CUDA ({data.compute_type})
       </Badge>
@@ -41,7 +41,7 @@ function GpuStatus() {
 
   return (
     <Badge variant="destructive" className="gap-1">
-      <Cpu className="h-3 w-3" /> No GPU (CPU only)
+      <Cpu className="h-3 w-3" /> No CUDA GPU available
     </Badge>
   );
 }
@@ -72,22 +72,37 @@ function ModelRow({ model }: { model: ModelInfo }) {
   const downloading = model.downloading || downloadMutation.isPending;
 
   return (
-    <Card>
-      <CardContent className="flex items-center justify-between gap-3 p-4">
-        <div className="min-w-0 space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="font-medium">{model.name}</span>
-            {model.downloaded ? (
-              <Badge variant="secondary">downloaded</Badge>
-            ) : null}
-          </div>
-          <p className="text-xs text-muted-foreground">
-            {model.downloaded
-              ? humanizeBytes(model.size_bytes)
-              : "Not downloaded"}
-          </p>
+    <Card className="flex flex-col">
+      <CardHeader>
+        <CardTitle>{model.name}</CardTitle>
+        <CardDescription>{model.description}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-2">
+          {model.recommended && <Badge>Recommended</Badge>}
+          {model.is_default && <Badge variant="outline">Default</Badge>}
+          {model.downloaded && <Badge variant="secondary">Downloaded</Badge>}
+          <Badge variant="outline">{model.output_formats.join(" / ").toUpperCase()}</Badge>
+          <Badge variant="outline">{model.license}</Badge>
         </div>
-
+        <p className="text-sm text-muted-foreground">{model.vram_estimate}</p>
+        <p className="text-xs text-muted-foreground">
+          {model.languages.length ? model.languages.join(", ") : "Multilingual, including English and Mandarin"}
+        </p>
+        <a href={model.model_url} target="_blank" rel="noreferrer" className="text-sm underline">
+          Model card and license
+        </a>
+        {!model.runtime_available && (
+          <p className="text-sm text-muted-foreground">
+            Requires the optional Transformers runtime. See the README setup instructions.
+          </p>
+        )}
+        {model.download_error && <p role="alert" className="text-sm text-destructive">{model.download_error}</p>}
+        <p className="text-xs text-muted-foreground">
+          {model.downloaded ? humanizeBytes(model.size_bytes) : "Not downloaded"}
+        </p>
+      </CardContent>
+      <CardFooter className="mt-auto">
         <div className="shrink-0">
           {model.downloaded ? (
             <ConfirmDialog
@@ -101,24 +116,24 @@ function ModelRow({ model }: { model: ModelInfo }) {
                   size="sm"
                   disabled={downloading || deleteMutation.isPending}
                 >
-                  <Trash2 className="h-4 w-4" /> Delete
+                  <Trash2 data-icon="inline-start" /> Delete
                 </Button>
               }
             />
           ) : downloading ? (
             <Button variant="outline" size="sm" disabled>
-              <Loader2 className="h-4 w-4 animate-spin" /> Downloading…
+              <Loader2 data-icon="inline-start" className="animate-spin" /> Downloading…
             </Button>
           ) : (
             <Button
               size="sm"
               onClick={() => downloadMutation.mutate()}
             >
-              <Download className="h-4 w-4" /> Download
+              <Download data-icon="inline-start" /> {model.download_error ? "Retry download" : "Download"}
             </Button>
           )}
         </div>
-      </CardContent>
+      </CardFooter>
     </Card>
   );
 }
@@ -128,15 +143,19 @@ export default function ModelsPage() {
     data: models = [],
     isLoading,
     isError,
-  } = useQuery({ queryKey: ["models"], queryFn: listModels });
+  } = useQuery({ queryKey: ["models"], queryFn: listModels, refetchInterval: (q) => q.state.data?.some((m) => m.downloading) ? 3000 : false });
 
   return (
-    <div className="space-y-6">
+    <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Models</h2>
         <GpuStatus />
       </div>
 
+      <p className="text-sm text-muted-foreground">
+        For English and Mandarin, start with Qwen3-ASR for text or Whisper Turbo for subtitles.
+        Memory figures are planning estimates for one task at a time, not measured GPU requirements.
+      </p>
       {isLoading ? (
         <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" /> Loading models…
@@ -146,7 +165,7 @@ export default function ModelsPage() {
           Failed to load models.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid gap-4 lg:grid-cols-2">
           {models.map((m) => (
             <ModelRow key={m.name} model={m} />
           ))}

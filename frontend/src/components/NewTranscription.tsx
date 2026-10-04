@@ -33,6 +33,7 @@ import {
   Select,
   SelectContent,
   SelectItem,
+  SelectGroup,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -52,6 +53,7 @@ export function NewTranscription() {
 
   const [tab, setTab] = useState<SourceType>("upload");
   const [model, setModel] = useState<string>("");
+  const [language, setLanguage] = useState("auto");
   const [outputFormat, setOutputFormat] = useState<OutputFormat>("srt");
 
   // Upload
@@ -70,19 +72,30 @@ export function NewTranscription() {
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
 
-  const downloaded = models.filter((m) => m.downloaded);
+  const downloaded = models.filter((m) => m.downloaded && m.runtime_available);
 
   // Default the model selection to the first downloaded one.
   useEffect(() => {
     if (!model && downloaded.length > 0) {
-      setModel(downloaded[0].name);
+      setModel((downloaded.find((m) => m.is_default) ?? downloaded[0]).name);
     }
   }, [downloaded, model]);
 
   const selectedModelInfo: ModelInfo | undefined = models.find(
     (m) => m.name === model,
   );
-  const needsDownload = Boolean(model) && !selectedModelInfo?.downloaded;
+  const needsDownload = Boolean(model) && (!selectedModelInfo?.downloaded || !selectedModelInfo.runtime_available);
+  const availableFormats = OUTPUT_FORMATS.filter((format) => selectedModelInfo?.output_formats.includes(format) ?? true);
+  const supportsHint = selectedModelInfo?.supports_language_hint ?? true;
+
+  useEffect(() => {
+    if (selectedModelInfo && !selectedModelInfo.output_formats.includes(outputFormat)) {
+      setOutputFormat(selectedModelInfo.output_formats[0]);
+    }
+    if (!supportsHint || (language !== "auto" && selectedModelInfo?.languages.length && !selectedModelInfo.languages.includes(language))) {
+      setLanguage("auto");
+    }
+  }, [selectedModelInfo, outputFormat, supportsHint, language]);
 
   const mutation = useMutation({
     mutationFn: createTask,
@@ -171,6 +184,7 @@ export function NewTranscription() {
         source_type: "upload",
         model,
         output_format: outputFormat,
+        language: language === "auto" ? undefined : language,
         file,
         fileName: file.name,
       });
@@ -179,6 +193,7 @@ export function NewTranscription() {
         source_type: "url",
         model,
         output_format: outputFormat,
+        language: language === "auto" ? undefined : language,
         url: url.trim(),
       });
     } else if (tab === "microphone" && recordedBlob) {
@@ -186,6 +201,7 @@ export function NewTranscription() {
         source_type: "microphone",
         model,
         output_format: outputFormat,
+        language: language === "auto" ? undefined : language,
         file: recordedBlob,
         fileName: "recording.webm",
       });
@@ -317,27 +333,29 @@ export function NewTranscription() {
         {/* Shared controls */}
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-2">
-            <Label>Model</Label>
+            <Label htmlFor="model">Model</Label>
             <Select value={model} onValueChange={setModel}>
-              <SelectTrigger>
+              <SelectTrigger id="model">
                 <SelectValue placeholder="Select a model" />
               </SelectTrigger>
               <SelectContent>
-                {models.map((m) => (
-                  <SelectItem
-                    key={m.name}
-                    value={m.name}
-                    disabled={!m.downloaded}
-                  >
-                    {m.name}
-                    {m.downloaded ? "" : " (not downloaded)"}
-                  </SelectItem>
-                ))}
+                <SelectGroup>
+                  {models.map((m) => (
+                    <SelectItem
+                      key={m.name}
+                      value={m.name}
+                      disabled={!m.downloaded || !m.runtime_available}
+                    >
+                      {m.name}
+                      {!m.runtime_available ? " (runtime required)" : m.downloaded ? "" : " (not downloaded)"}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
               </SelectContent>
             </Select>
             {downloaded.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                No models downloaded yet.{" "}
+                No ready models yet.{" "}
                 <Link to="/models" className="underline">
                   Download one
                 </Link>
@@ -345,7 +363,7 @@ export function NewTranscription() {
               </p>
             ) : needsDownload ? (
               <p className="text-xs text-destructive">
-                That model isn&apos;t downloaded.{" "}
+                That model needs a download or its optional runtime.{" "}
                 <Link to="/models" className="underline">
                   Manage models
                 </Link>
@@ -355,28 +373,47 @@ export function NewTranscription() {
           </div>
 
           <div className="space-y-2">
-            <Label>Output format</Label>
+            <Label htmlFor="output-format">Output format</Label>
             <Select
               value={outputFormat}
               onValueChange={(v) => setOutputFormat(v as OutputFormat)}
             >
-              <SelectTrigger>
+              <SelectTrigger id="output-format">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {OUTPUT_FORMATS.map((f) => (
-                  <SelectItem key={f} value={f}>
-                    {f.toUpperCase()}
-                  </SelectItem>
-                ))}
+                <SelectGroup>
+                  {availableFormats.map((f) => (
+                    <SelectItem key={f} value={f}>
+                      {f.toUpperCase()}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
               </SelectContent>
             </Select>
           </div>
         </div>
 
-        <p className="text-xs text-muted-foreground">
-          Language: auto-detected
-        </p>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="language">Language</Label>
+          <Select value={language} onValueChange={setLanguage} disabled={!supportsHint}>
+            <SelectTrigger id="language"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                <SelectItem value="auto">Auto-detect</SelectItem>
+                {[["en", "English"], ["zh", "Chinese (Mandarin)"]].map(([code, label]) => (
+                  <SelectItem key={code} value={code} disabled={Boolean(selectedModelInfo?.languages.length && !selectedModelInfo.languages.includes(code))}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+          {selectedModelInfo && <p className="text-xs text-muted-foreground">{selectedModelInfo.description}</p>}
+          {selectedModelInfo?.output_formats.length === 1 && (
+            <p className="text-xs text-muted-foreground">This model exports text only. Choose Whisper or Parakeet for timed subtitles.</p>
+          )}
+        </div>
 
         <Button
           className="w-full"

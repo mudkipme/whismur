@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from datetime import timezone
 
 from .models import Task
 from .schemas import TaskOut, TaskStatus
@@ -25,8 +26,9 @@ def task_to_out(task: Task) -> TaskOut:
         progress=task.progress,
         audio_duration=task.audio_duration,
         error=task.error,
-        created_at=task.created_at,
-        updated_at=task.updated_at,
+        # SQLite drops timezone metadata; these fields are stored in UTC.
+        created_at=task.created_at.replace(tzinfo=timezone.utc) if task.created_at.tzinfo is None else task.created_at,
+        updated_at=task.updated_at.replace(tzinfo=timezone.utc) if task.updated_at.tzinfo is None else task.updated_at,
         result_available=result_available,
         result_url=f"/api/tasks/{task.id}/download" if result_available else None,
     )

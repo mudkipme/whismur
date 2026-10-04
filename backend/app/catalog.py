@@ -1,0 +1,80 @@
+"""Model capabilities shared by download, inference and API validation."""
+from dataclasses import dataclass
+from importlib.util import find_spec
+from importlib.metadata import PackageNotFoundError, version
+from packaging.version import Version
+
+from faster_whisper.utils import _MODELS
+
+
+@dataclass(frozen=True)
+class ModelSpec:
+    name: str
+    repo: str
+    engine: str = "faster-whisper"
+    description: str = "Whisper transcription with native subtitle timestamps."
+    languages: tuple[str, ...] = ()  # empty means Whisper's multilingual set
+    language_hint: bool = True
+    timestamps: bool = True
+    license: str = "MIT"
+    vram: str = "Depends on model size and compute type"
+    recommended: bool = False
+
+
+QWEN_LANGUAGES = tuple("zh en yue ar de fr es pt id it ko ru th vi ja tr hi ms nl sv da fi pl cs fil fa el hu mk ro".split())
+PARAKEET_LANGUAGES = tuple("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split())
+
+CATALOG = {
+    "qwen3-asr-1.7b": ModelSpec(
+        "qwen3-asr-1.7b", "Qwen/Qwen3-ASR-1.7B-hf", "qwen3-asr",
+        "English and Mandarin text transcription. Review mixed-language recordings for omissions.",
+        QWEN_LANGUAGES, timestamps=False, license="Apache-2.0",
+        vram="Estimated 6–8 GB (BF16, batch 1, 20 s chunks)", recommended=True,
+    ),
+    "qwen3-asr-0.6b": ModelSpec(
+        "qwen3-asr-0.6b", "Qwen/Qwen3-ASR-0.6B-hf", "qwen3-asr",
+        "English and Mandarin with more VRAM headroom. Text output.",
+        QWEN_LANGUAGES, timestamps=False, license="Apache-2.0",
+        vram="Estimated 3–4 GB (BF16, batch 1, 20 s chunks)", recommended=True,
+    ),
+    "parakeet-tdt-0.6b-v3": ModelSpec(
+        "parakeet-tdt-0.6b-v3", "nvidia/parakeet-tdt-0.6b-v3", "parakeet",
+        "Fast English / European-language subtitles. Does not support Mandarin.",
+        PARAKEET_LANGUAGES, language_hint=False, license="CC-BY-4.0",
+        vram="Estimated 3–5 GB (FP32, batch 1, 20 s chunks)",
+    ),
+    "granite-speech-5.0-470m": ModelSpec(
+        "granite-speech-5.0-470m", "ibm-granite/granite-speech-5.0-470m-turboctc", "granite",
+        "Compact, fast English-only text transcription. Does not support Mandarin.",
+        ("en",), timestamps=False, license="Apache-2.0",
+        vram="Estimated 2–4 GB (FP32, batch 1, 20 s chunks)",
+    ),
+}
+for name, repo in _MODELS.items():
+    CATALOG[name] = ModelSpec(
+        name, repo, languages=("en",) if name.endswith(".en") or name.startswith("distil-") else (),
+        recommended=name in ("large-v3", "large-v3-turbo"),
+        vram="Plan for 4–6 GB; int8_float16 saves memory" if name in ("large-v3", "large-v3-turbo", "turbo") else "Depends on model size and compute type",
+    )
+
+
+def runtime_available(spec: ModelSpec) -> bool:
+    if spec.engine == "faster-whisper":
+        return True
+    packages = ("torch", "transformers", "librosa")
+    if spec.engine == "granite":
+        packages += ("torchaudio",)
+    try:
+        return Version(version("transformers")) >= Version("5.16.0") and all(find_spec(p) is not None for p in packages)
+    except PackageNotFoundError:
+        return False
+
+
+def validate_options(name: str, output_format: str, language: str | None) -> None:
+    spec = CATALOG[name]
+    if output_format != "txt" and not spec.timestamps:
+        raise ValueError(f"{name} supports TXT only. Use Whisper or Parakeet for SRT/VTT subtitles.")
+    if language and not spec.language_hint:
+        raise ValueError(f"{name} detects language automatically and cannot accept a language hint.")
+    if language and spec.languages and language not in spec.languages:
+        raise ValueError(f"Language '{language}' is not supported by {name}.")

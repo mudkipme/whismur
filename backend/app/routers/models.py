@@ -4,10 +4,13 @@ from __future__ import annotations
 from typing import List
 
 from fastapi import APIRouter, HTTPException
+from sqlmodel import select
 
 from .. import model_manager
 from ..events import broker
-from ..schemas import MessageResponse, ModelInfo
+from ..db import session_scope
+from ..models import Task
+from ..schemas import MessageResponse, ModelInfo, TaskStatus
 
 router = APIRouter(prefix="/api/models", tags=["models"])
 
@@ -33,7 +36,19 @@ async def delete_model(name: str) -> MessageResponse:
         raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
     if model_manager.is_downloading(name):
         raise HTTPException(status_code=409, detail="Model is currently downloading")
-    if not model_manager.delete_model(name):
+    aliases = [n for n, repo in model_manager.MODEL_REPOS.items() if repo == model_manager.MODEL_REPOS[name]]
+    with session_scope() as session:
+        active = session.exec(select(Task).where(
+            Task.model.in_(aliases),
+            Task.status.in_([TaskStatus.QUEUED, TaskStatus.DOWNLOADING, TaskStatus.RUNNING]),
+        )).first()
+        if active:
+            raise HTTPException(status_code=409, detail="Model is used by an active or queued task")
+    try:
+        deleted = model_manager.delete_model(name)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    if not deleted:
         raise HTTPException(status_code=404, detail="Model is not downloaded")
     broker.publish({"event": "models"})
     return MessageResponse(message=f"Deleted '{name}'")

@@ -11,8 +11,10 @@ sqlmodel==0.0.38
 
 # Transcription (GPU / CUDA via CTranslate2).
 # faster-whisper 1.2.1 pulls ctranslate2 4.8.x, which targets CUDA 12 + cuDNN 9
-# — matched by the nvidia/cuda:12.4.1-cudnn base image in the Dockerfile.
+# — matched by the CUDA 12.6 + cuDNN 9 base image in the Dockerfile.
 faster-whisper==1.2.1
+# Newer PyAV releases remove metadata_errors used by faster-whisper 1.2.1.
+av==16.1.0
 
 # Model download management.
 huggingface-hub==1.19.0
