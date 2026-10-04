@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import model_manager as manager
 from app.audio_chunks import decoded_audio, iter_chunks
-from app.catalog import CATALOG, validate_options
+from app.catalog import CATALOG, QWEN_ALIGNER, validate_options
 from app.config import settings
 from app.db import init_db
 from app.main import app
@@ -34,7 +34,8 @@ def snapshot(name, files):
 
 
 @pytest.mark.parametrize('name,fmt,language', [
-    ('qwen3-asr-1.7b', 'srt', None),
+    ('qwen3-asr-1.7b', 'srt', 'ar'),
+    (QWEN_ALIGNER, 'txt', None),
     ('granite-speech-5.0-470m', 'txt', 'zh'),
     ('parakeet-tdt-0.6b-v3', 'srt', 'en'),
     ('tiny.en', 'txt', 'zh'),
@@ -48,6 +49,8 @@ def test_rejects_unsupported_options(name, fmt, language):
 def test_english_mandarin_supported(name):
     for language in ('en', 'zh', None):
         validate_options(name, 'txt', language)
+        validate_options(name, 'srt', language)
+        validate_options(name, 'vtt', language)
 
 
 def test_download_completeness_and_events(monkeypatch):
@@ -176,7 +179,7 @@ def test_switch_releases_old_model_before_loading(monkeypatch, tmp_path):
 
 def test_api_rejects_formats_before_upload(monkeypatch):
     client = TestClient(app)
-    response = client.post('/api/tasks', data={'source_type': 'upload', 'model': 'qwen3-asr-1.7b', 'output_format': 'srt'})
+    response = client.post('/api/tasks', data={'source_type': 'upload', 'model': 'granite-speech-5.0-470m', 'output_format': 'srt'})
     assert response.status_code == 400
     assert 'TXT only' in response.json()['detail']
     assert not list(settings.uploads_dir.iterdir())
@@ -187,7 +190,12 @@ def test_catalog_exposes_capabilities():
     response = client.get('/api/models')
     assert response.status_code == 200
     info = next(m for m in response.json() if m['name'] == 'qwen3-asr-1.7b')
-    assert info['output_formats'] == ['txt']
+    assert info['output_formats'] == ['txt', 'srt', 'vtt']
+    assert info['alignment_model'] == QWEN_ALIGNER
+    assert not info['alignment_downloaded']
+    assert 'zh' in info['timestamp_languages']
+    aligner = next(m for m in response.json() if m['name'] == QWEN_ALIGNER)
+    assert aligner['role'] == 'alignment' and not aligner['output_formats']
     assert 'zh' in info['languages']
     assert info['recommended']
 
@@ -222,7 +230,8 @@ def test_chunk_transcription_progress_and_unknown_confidence(tmp_path):
     assert progress == sorted(progress) and progress[-1] == 1
 
 
-def test_create_mandarin_task_and_protect_active_model(tmp_path, monkeypatch):
+@pytest.mark.parametrize('output_format', ['txt', 'srt', 'vtt'])
+def test_create_mandarin_task_and_protect_active_model(tmp_path, monkeypatch, output_format):
     from sqlmodel import create_engine
     from app import db
     from app.models import Task
@@ -234,7 +243,7 @@ def test_create_mandarin_task_and_protect_active_model(tmp_path, monkeypatch):
     monkeypatch.setattr(worker, 'enqueue', enqueue)
     client = TestClient(app)
     response = client.post('/api/tasks', data={
-        'source_type': 'upload', 'model': 'qwen3-asr-0.6b', 'output_format': 'txt', 'language': ' ZH ',
+        'source_type': 'upload', 'model': 'qwen3-asr-0.6b', 'output_format': output_format, 'language': ' ZH ',
     }, files={'file': ('speech.wav', b'fixture', 'audio/wav')})
     assert response.status_code == 200
     task_id = response.json()['id']
@@ -247,6 +256,10 @@ def test_create_mandarin_task_and_protect_active_model(tmp_path, monkeypatch):
     response = client.delete('/api/models/qwen3-asr-0.6b')
     assert response.status_code == 409
     assert 'active or queued' in response.json()['detail']
+    if output_format != 'txt':
+        response = client.delete(f'/api/models/{QWEN_ALIGNER}')
+        assert response.status_code == 409
+        assert 'active or queued' in response.json()['detail']
 
 
 def test_downloading_whisper_alias_cannot_be_deleted():
@@ -262,3 +275,138 @@ def test_whisper_decoder_dependency_contract(tmp_path):
     make_wav(path, np.zeros(8000), rate=8000)
     decoded = decode_audio(str(path), sampling_rate=16000)
     assert decoded.shape == (16000,)
+
+
+def test_missing_aligner_rejected_before_upload_or_loading(monkeypatch):
+    from app import transcriber as module
+    monkeypatch.setattr(manager, 'is_downloaded', lambda name: name != QWEN_ALIGNER)
+    client = TestClient(app)
+    response = client.post('/api/tasks', data={
+        'source_type': 'upload', 'model': 'qwen3-asr-0.6b', 'output_format': 'srt',
+    }, files={'file': ('speech.wav', b'fixture', 'audio/wav')})
+    assert response.status_code == 400 and QWEN_ALIGNER in response.json()['detail']
+    assert not list(settings.uploads_dir.iterdir())
+    monkeypatch.setattr(module, 'model_path', lambda name: None)
+    transcriber = Transcriber()
+    transcriber._load = Mock()
+    with pytest.raises(RuntimeError, match=QWEN_ALIGNER):
+        transcriber.transcribe('unused', 'qwen3-asr-0.6b', output_format='srt')
+    transcriber._load.assert_not_called()
+
+
+@pytest.mark.parametrize('text,words', [
+    ("Hello, world! It's well-known.", ['Hello', 'world', "It's", 'wellknown']),
+    ('你好，世界！欢迎使用 Qwen。', ['你', '好', '世', '界', '欢', '迎', '使', '用', 'Qwen']),
+])
+def test_alignment_preserves_punctuation_and_offsets(text, words):
+    from app.qwen_alignment import aligned_segments
+    tokens = [{'text': word, 'start_time': i * .3 + .1, 'end_time': i * .3 + .35} for i, word in enumerate(words)]
+    segments = aligned_segments(text, tokens, 20, 10)
+    assert ''.join(s.text for s in segments).replace(' ', '') == text.replace(' ', '')
+    assert segments[0].start == 20.1
+    assert all(20 <= s.start < s.end <= 30 for s in segments)
+    assert all(a.end <= b.start for a, b in zip(segments, segments[1:]))
+    assert '00:00:20,100 -->' in to_srt(segments)
+
+
+def test_alignment_clamps_times_and_rejects_unmatched_or_untimed_text():
+    from app.qwen_alignment import aligned_segments
+    segments = aligned_segments('你好', [
+        {'text': '你', 'start_time': -1, 'end_time': .5},
+        {'text': '好', 'start_time': .2, 'end_time': 20},
+    ], 5, 1)
+    assert segments[0].start == 5 and segments[0].end == 6
+    with pytest.raises(RuntimeError, match='match'):
+        aligned_segments('你好', [{'text': '错', 'start_time': 0, 'end_time': 1}], 0, 1)
+    with pytest.raises(RuntimeError, match='timing'):
+        aligned_segments('你好', [{'text': '你好', 'start_time': 0, 'end_time': 0}], 0, 1)
+
+
+@pytest.mark.parametrize('cancel_alignment', [False, True])
+def test_two_pass_alignment_releases_asr_and_offsets_audio(tmp_path, monkeypatch, cancel_alignment):
+    import weakref
+    from app import qwen_alignment
+    from app.subtitles import Segment
+    path = tmp_path / 'input.wav'
+    original = np.arange(43 * 16000, dtype=np.int16)
+    make_wav(path, original)
+    backend = TransformerBackend.__new__(TransformerBackend)
+    backend.model = Mock()
+    backend.processor = Mock()
+    old_model = weakref.ref(backend.model)
+    old_processor = weakref.ref(backend.processor)
+    backend._infer = lambda samples, offset, language, stopping: ([Segment(offset, offset + len(samples) / 16000, '你好。')], 'zh')
+    calls = []
+    released = []
+
+    class Aligner:
+        def __init__(self, path):
+            assert old_model() is None and old_processor() is None
+
+        def align(self, samples, text, language, offset):
+            assert language == 'zh' and text == '你好。'
+            start = round(offset * 16000)
+            np.testing.assert_array_equal(samples, original[start:start + len(samples)].astype(np.float32) / 32768)
+            calls.append(offset)
+            return [Segment(offset + .1, offset + .5, text)]
+
+        def release(self):
+            released.append(True)
+
+    monkeypatch.setattr(qwen_alignment, 'QwenAligner', Aligner)
+    progress = []
+    def check_cancel():
+        if cancel_alignment and calls:
+            raise CancelledError()
+    if cancel_alignment:
+        with pytest.raises(CancelledError):
+            backend.transcribe(str(path), None, progress.append, check_cancel, alignment_path=tmp_path)
+    else:
+        segments, language, confidence, duration = backend.transcribe(str(path), None, progress.append, check_cancel, alignment_path=tmp_path)
+        assert len(segments) >= 3 and language == 'zh' and duration == 43
+        assert calls == sorted(calls) and calls[-1] >= 36
+        assert progress == sorted(progress) and progress[-1] == 1
+    assert released == [True]
+
+
+@pytest.mark.parametrize('error', [None, CancelledError(), RuntimeError('alignment failure')])
+def test_aligned_jobs_do_not_cache_released_backend(tmp_path, monkeypatch, error):
+    from app import transcriber as module
+    monkeypatch.setattr(module, 'model_path', lambda name: tmp_path)
+    transcriber = Transcriber()
+    backend = Mock()
+    backend.transcribe = Mock(side_effect=error, return_value=([], 'en', None, 1))
+    transcriber._model = backend
+    transcriber._model_name = 'qwen3-asr-0.6b'
+    if error:
+        with pytest.raises(type(error)):
+            transcriber.transcribe('unused', 'qwen3-asr-0.6b', output_format='srt')
+    else:
+        transcriber.transcribe('unused', 'qwen3-asr-0.6b', output_format='srt')
+    backend.release.assert_called_once()
+    assert not transcriber.is_loaded()
+
+
+@pytest.mark.parametrize('detected', [None, 'ar'])
+def test_qwen_subtitles_reject_unknown_or_unsupported_detected_language(tmp_path, detected):
+    from app.subtitles import Segment
+    path = tmp_path / 'speech.wav'
+    make_wav(path, np.zeros(16000))
+    backend = TransformerBackend.__new__(TransformerBackend)
+    backend._infer = Mock(return_value=([Segment(0, 1, 'text')], detected))
+    with pytest.raises(ValueError, match='Choose TXT'):
+        backend.transcribe(str(path), None, None, lambda: None, alignment_path=tmp_path)
+
+
+def test_subtitle_cancellation_immediately_after_asr_load_releases_model(tmp_path, monkeypatch):
+    from app import transcriber as module
+    monkeypatch.setattr(module, 'model_path', lambda name: tmp_path)
+    transcriber = Transcriber()
+    backend = Mock()
+    transcriber._model = backend
+    transcriber._model_name = 'qwen3-asr-0.6b'
+    with pytest.raises(CancelledError):
+        transcriber.transcribe('unused', 'qwen3-asr-0.6b', output_format='srt', should_cancel=Mock(side_effect=[False, True]))
+    backend.transcribe.assert_not_called()
+    backend.release.assert_called_once()
+    assert not transcriber.is_loaded()

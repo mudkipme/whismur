@@ -3,14 +3,14 @@
 A local, GPU-accelerated transcription service with a **REST API** and a **React web UI**.
 Supports faster-whisper, Qwen3-ASR, Parakeet TDT v3, and Granite Speech TurboCTC.
 
-For **English and Mandarin on an RTX 3060**, use **Qwen3-ASR 1.7B** for text
-accuracy, **Qwen3-ASR 0.6B** for more memory headroom, or **Whisper large-v3-turbo**
-for subtitles. See the [2026 model comparison and project review](docs/asr-models-2026.md).
+For **English and Mandarin on an RTX 3060**, use **Qwen3-ASR 1.7B** for transcription
+accuracy, **Qwen3-ASR 0.6B** for more memory headroom, or **Whisper large-v3-turbo**.
+Qwen SRT/VTT exports use the shared **Qwen3 Forced Aligner 0.6B** download. See the [2026 model comparison and project review](docs/asr-models-2026.md).
 
 - 🎬 Transcribe **uploaded audio/video** (anything ffmpeg can decode), any
   **URL supported by yt-dlp**, or a **microphone** recording.
 - 🌍 **Automatic language detection** (or force a language).
-- 📝 **TXT** for all models; **SRT/VTT** for Whisper and Parakeet (native timestamps).
+- 📝 **TXT** for all models; **SRT/VTT** for Whisper, Parakeet, and Qwen (with its forced aligner).
 - 📦 **Manage model downloads** (tiny → large-v3 and more) from the UI or API.
 - 📊 **Live progress** over Server-Sent Events; list running/completed tasks.
 - ⏹️ **Cancel** running tasks and **download** results.
@@ -128,10 +128,20 @@ host and GPU passthrough works in Docker before transcribing.
 Download weights explicitly from **Models**. Transcription uses complete local
 snapshots only, with remote model code disabled. Qwen's official `-hf`
 checkpoints use native Transformers 5.16.0; the separate `qwen-asr`, NeMo, vLLM,
-FlashAttention and forced-aligner packages are not required.
+and FlashAttention packages are not required.
+The optional Qwen alignment checkpoint runs through the same Transformers runtime.
 
-- **Qwen3-ASR:** TXT only in this integration. Its separate forced aligner is not
-  installed; subtitle requests are rejected rather than given artificial times.
+- **Qwen3-ASR:** TXT, plus SRT/VTT when **qwen3-forced-aligner-0.6b** is downloaded
+  from Models. Both ASR sizes share this checkpoint. Transcription runs first;
+  ASR weights are released before the aligner loads, keeping one GPU model at a
+  time. The second pass supplies word timestamps, grouped into readable cues
+  with the original punctuation and Chinese spacing preserved. It adds loading
+  and processing time; aligned jobs unload both models when finished.
+  This app enables alignment for English, Chinese, Cantonese, French, German,
+  Italian, Portuguese, Russian and Spanish. Japanese/Korean alignment would need
+  extra tokenizers and is not enabled. Other Qwen languages remain available in
+  TXT. Unsupported/unknown auto-detected languages fail clearly for subtitles.
+  Alignment times the recognized text; it cannot recover speech omitted by ASR.
 - **Parakeet:** TXT/SRT/VTT with native token timings grouped into cues; automatic
   language selection only. It does not expose a detected language label here.
 - **Granite:** English-only TXT. The Apache-2.0 model is used, not the NC variant.
@@ -174,24 +184,37 @@ npm run build
 ```
 
 Tests cover local cache completeness, failed-download retry/events, capability
-validation, bounded audio decoding, cancellation, native subtitle offsets, model
-switching, and Mandarin output handling. GPU inference needs a separate smoke test
-with downloaded weights and representative English/Mandarin audio.
+validation, bounded audio decoding, cancellation, subtitle offsets and punctuation,
+sequential ASR/aligner loading, model switching, and Mandarin output handling.
+GPU inference needs a separate smoke test with downloaded weights and
+representative English/Mandarin audio.
 
 To measure your own recordings (run from `backend`, with a writable
 `WHISMUR_DATA_DIR` and the optional runtime installed):
 
 ```bash
 python scripts/benchmark_asr.py --model qwen3-asr-0.6b --audio speech.wav --download
+# Include the forced-alignment pass and display the generated subtitles:
+python scripts/benchmark_asr.py --model qwen3-asr-0.6b --audio speech.wav --output-format srt --download
 ```
 
 This reports load and inference time separately and samples per-process VRAM
 with `nvidia-smi`. Sampling can miss brief peaks; it is not a hard memory limit.
+For Qwen SRT/VTT, inference time includes loading and running the aligner.
 
 The integration was smoke-tested on an RTX 3060 with all five selected checkpoints,
 including separate English/Mandarin recordings. See the comparison document for
 sampled VRAM and mixed-language limitations. The Docker image was not built in
 this review; its pinned CUDA Python runtime was tested locally.
+
+Qwen subtitle alignment was also tested on the RTX 3060 (2026-10-04): both ASR
+sizes generated English and Mandarin SRT/VTT with the official
+[Qwen3 Forced Aligner](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B-hf).
+Sampled process peaks were 1,906 MiB for 0.6B and 4,256 MiB for 1.7B on short
+clips. A 38.5-second mixed-language fixture produced 16 ordered subtitle cues
+across chunks, peaking at 4,350 MiB. A Mandarin upload → queued task → VTT download
+also passed. These are execution checks on small fixtures, not accuracy scores
+or guaranteed VRAM ceilings; alignment does not correct transcription mistakes.
 
 Previously downloaded verification weights can be reused for local development:
 from `backend`, run with `WHISMUR_DATA_DIR=../data/asr-verification`. They are

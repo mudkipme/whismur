@@ -72,7 +72,8 @@ export function NewTranscription() {
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
 
-  const downloaded = models.filter((m) => m.downloaded && m.runtime_available);
+  const transcriptionModels = models.filter((m) => m.role === "transcription");
+  const downloaded = transcriptionModels.filter((m) => m.downloaded && m.runtime_available);
 
   // Default the model selection to the first downloaded one.
   useEffect(() => {
@@ -87,6 +88,7 @@ export function NewTranscription() {
   const needsDownload = Boolean(model) && (!selectedModelInfo?.downloaded || !selectedModelInfo.runtime_available);
   const availableFormats = OUTPUT_FORMATS.filter((format) => selectedModelInfo?.output_formats.includes(format) ?? true);
   const supportsHint = selectedModelInfo?.supports_language_hint ?? true;
+  const needsAligner = outputFormat !== "txt" && selectedModelInfo?.alignment_model && !selectedModelInfo.alignment_downloaded;
 
   useEffect(() => {
     if (selectedModelInfo && !selectedModelInfo.output_formats.includes(outputFormat)) {
@@ -171,7 +173,7 @@ export function NewTranscription() {
 
   // --- Submit -------------------------------------------------------------
   const canSubmit = (() => {
-    if (!model || needsDownload || mutation.isPending) return false;
+    if (!model || needsDownload || needsAligner || mutation.isPending) return false;
     if (tab === "upload") return Boolean(file);
     if (tab === "url") return url.trim().length > 0;
     if (tab === "microphone") return Boolean(recordedBlob);
@@ -340,7 +342,7 @@ export function NewTranscription() {
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {models.map((m) => (
+                  {transcriptionModels.map((m) => (
                     <SelectItem
                       key={m.name}
                       value={m.name}
@@ -391,6 +393,12 @@ export function NewTranscription() {
                 </SelectGroup>
               </SelectContent>
             </Select>
+            {needsAligner && (
+              <p className="text-xs text-muted-foreground">
+                For Qwen subtitles, download {selectedModelInfo?.alignment_model} from{" "}
+                <Link to="/models" className="underline">Models</Link>, or choose TXT.
+              </p>
+            )}
           </div>
         </div>
 
@@ -410,6 +418,11 @@ export function NewTranscription() {
             </SelectContent>
           </Select>
           {selectedModelInfo && <p className="text-xs text-muted-foreground">{selectedModelInfo.description}</p>}
+          {selectedModelInfo?.alignment_model && outputFormat !== "txt" && (
+            <p className="text-xs text-muted-foreground">
+              Subtitles include a second pass to align words with the audio. Supported languages: {selectedModelInfo.timestamp_languages.join(", ")}.
+            </p>
+          )}
           {selectedModelInfo?.output_formats.length === 1 && (
             <p className="text-xs text-muted-foreground">This model exports text only. Choose Whisper or Parakeet for timed subtitles.</p>
           )}

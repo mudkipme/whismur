@@ -1,8 +1,11 @@
 """Native Transformers ASR adapters. Imports stay lazy for Whisper-only installs."""
 from collections import Counter
+import gc
+
+import numpy as np
 
 from .audio_chunks import decoded_audio, iter_chunks
-from .catalog import CATALOG
+from .catalog import ALIGNMENT_LANGUAGES, CATALOG
 from .config import settings
 from .subtitles import Segment
 
@@ -54,7 +57,14 @@ class TransformerBackend:
             str(path), local_files_only=True, trust_remote_code=False, dtype=dtype,
         ).to('cuda').eval()
 
-    def transcribe(self, path, language, on_progress, check_cancel):
+    def release(self):
+        import torch
+
+        self.model = self.processor = None
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    def transcribe(self, path, language, on_progress, check_cancel, *, alignment_path=None):
         import torch
         from transformers import StoppingCriteria, StoppingCriteriaList
 
@@ -64,6 +74,7 @@ class TransformerBackend:
                 return False
 
         segments = []
+        alignment_chunks = []
         languages = Counter()
         with decoded_audio(path, check_cancel) as audio:
             duration = audio.getnframes() / audio.getframerate()
@@ -73,10 +84,36 @@ class TransformerBackend:
                     chunk_segments, detected = self._infer(samples, offset, language, StoppingCriteriaList([Cancellation()]))
                 check_cancel()
                 segments.extend(chunk_segments)
+                if alignment_path is not None and chunk_segments:
+                    if detected not in ALIGNMENT_LANGUAGES:
+                        raise ValueError(f"Qwen subtitles cannot align detected language '{detected or 'unknown'}'. Choose TXT or set English / Chinese explicitly.")
+                    alignment_chunks.append((offset, len(samples), ' '.join(s.text for s in chunk_segments), detected))
                 if detected:
                     languages[detected] += len(samples)
                 if on_progress:
-                    on_progress(min((offset + len(samples) / 16000) / duration, 1.0))
+                    on_progress(min((offset + len(samples) / 16000) / duration, 1.0) * (0.7 if alignment_path else 1.0))
+            if alignment_path is not None:
+                # Keep only text and disk-backed audio between passes. Never
+                # hold ASR and alignment weights on the GPU simultaneously.
+                self.release()
+                check_cancel()
+                segments = []
+                if alignment_chunks:
+                    from .qwen_alignment import QwenAligner
+
+                    aligner = QwenAligner(alignment_path)
+                    try:
+                        for index, (offset, count, text, detected) in enumerate(alignment_chunks):
+                            check_cancel()
+                            audio.setpos(round(offset * 16000))
+                            samples = np.frombuffer(audio.readframes(count), dtype='<i2').astype(np.float32) / 32768
+                            segments.extend(aligner.align(samples, text, detected, offset))
+                            check_cancel()
+                            if on_progress:
+                                on_progress(0.7 + 0.3 * (index + 1) / len(alignment_chunks))
+                    finally:
+                        aligner.release()
+        check_cancel()
         if on_progress:
             on_progress(1.0)
         detected = language or (languages.most_common(1)[0][0] if languages else None)
@@ -104,6 +141,6 @@ class TransformerBackend:
             output = self.model.generate(**inputs)
             text = self.processor.batch_decode(output, skip_special_tokens=True)[0].strip()
             detected = 'en'
-        # Internal chunk ranges are only used for TXT. The API rejects subtitle
-        # exports for these backends rather than presenting artificial timings.
+        # Qwen replaces these internal chunk ranges with forced alignment for
+        # subtitle exports. Granite exposes TXT only.
         return ([Segment(offset, offset + duration, text)] if text else []), detected

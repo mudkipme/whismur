@@ -7,10 +7,11 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from .. import model_manager
+from ..catalog import CATALOG
 from ..events import broker
 from ..db import session_scope
 from ..models import Task
-from ..schemas import MessageResponse, ModelInfo, TaskStatus
+from ..schemas import MessageResponse, ModelInfo, OutputFormat, TaskStatus
 
 router = APIRouter(prefix="/api/models", tags=["models"])
 
@@ -37,9 +38,10 @@ async def delete_model(name: str) -> MessageResponse:
     if model_manager.is_downloading(name):
         raise HTTPException(status_code=409, detail="Model is currently downloading")
     aliases = [n for n, repo in model_manager.MODEL_REPOS.items() if repo == model_manager.MODEL_REPOS[name]]
+    dependents = [n for n, spec in CATALOG.items() if spec.alignment_model in aliases]
     with session_scope() as session:
         active = session.exec(select(Task).where(
-            Task.model.in_(aliases),
+            Task.model.in_(aliases) | (Task.model.in_(dependents) & (Task.output_format != OutputFormat.TXT)),
             Task.status.in_([TaskStatus.QUEUED, TaskStatus.DOWNLOADING, TaskStatus.RUNNING]),
         )).first()
         if active:

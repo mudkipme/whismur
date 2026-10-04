@@ -124,6 +124,7 @@ class Transcriber:
         model_name: str,
         *,
         language: Optional[str] = None,
+        output_format: str = "txt",
         on_progress: Optional[Callable[[float], None]] = None,
         should_cancel: Optional[Callable[[], bool]] = None,
     ) -> TranscriptionResult:
@@ -138,8 +139,25 @@ class Transcriber:
                 raise CancelledError()
 
         check_cancel()
-        validate_options(model_name, "txt", language)
+        validate_options(model_name, output_format, language)
+        alignment_path = None
+        aligner = CATALOG[model_name].alignment_model
+        if output_format != "txt" and aligner:
+            alignment_path = model_path(aligner)
+            if alignment_path is None:
+                raise RuntimeError(f"Download '{aligner}' from Models to enable Qwen SRT/VTT, or choose TXT.")
         model = self._load(model_name)
+        if alignment_path is not None:
+            try:
+                check_cancel()
+                return TranscriptionResult(*model.transcribe(
+                    audio_path, language, on_progress, check_cancel, alignment_path=alignment_path,
+                ))
+            finally:
+                # The two-pass backend releases ASR before loading alignment.
+                # It cannot remain cached as a ready ASR model after that.
+                model.release()
+                self._free()
         check_cancel()
         if CATALOG[model_name].engine != "faster-whisper":
             return TranscriptionResult(*model.transcribe(audio_path, language, on_progress, check_cancel))

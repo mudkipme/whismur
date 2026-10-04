@@ -201,6 +201,7 @@ class Worker:
                 audio_path,
                 model,
                 language=forced_language,
+                output_format=output_format.value,
                 on_progress=on_progress,
                 should_cancel=lambda: self._is_cancelled(task_id),
             )

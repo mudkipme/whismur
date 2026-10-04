@@ -72,6 +72,9 @@ async def create_task(
             status_code=400,
             detail=f"Model '{model}' is not downloaded. Download it first.",
         )
+    aligner = CATALOG[model].alignment_model
+    if output_format != OutputFormat.TXT and aligner and not model_manager.is_downloaded(aligner):
+        raise HTTPException(status_code=400, detail=f"Download '{aligner}' from Models to enable Qwen SRT/VTT, or choose TXT.")
 
     task_id = uuid4().hex
     audio_path: Optional[str] = None

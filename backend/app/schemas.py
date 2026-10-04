@@ -74,6 +74,10 @@ class ModelInfo(BaseModel):
     recommended: bool
     runtime_available: bool
     is_default: bool
+    role: str = "transcription"
+    alignment_model: Optional[str] = None
+    alignment_downloaded: bool = False
+    timestamp_languages: list[str] = []
 
 
 class MessageResponse(BaseModel):

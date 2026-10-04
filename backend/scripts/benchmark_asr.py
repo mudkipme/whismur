@@ -15,26 +15,34 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import model_manager
-from app.catalog import CATALOG
+from app.catalog import CATALOG, validate_options
 from app.config import settings
 from app.transcriber import transcriber
+from app.schemas import OutputFormat
+from app.subtitles import render
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--model', choices=CATALOG, required=True)
+    parser.add_argument('--model', choices=[n for n, s in CATALOG.items() if s.role == 'transcription'], required=True)
     parser.add_argument('--audio', type=Path, required=True)
     parser.add_argument('--language', default=None)
+    parser.add_argument('--output-format', choices=['txt', 'srt', 'vtt'], default='txt')
     parser.add_argument('--download', action='store_true')
     args = parser.parse_args()
     if not args.audio.is_file():
         parser.error('Audio file does not exist')
-    if not model_manager.is_downloaded(args.model):
-        if not args.download:
-            parser.error('Download the model in the app or pass --download')
-        model_manager._run_download(args.model)
-        if not model_manager.is_downloaded(args.model):
-            raise RuntimeError(model_manager._downloads.get(args.model))
+    validate_options(args.model, args.output_format, args.language)
+    required = [args.model]
+    if args.output_format != 'txt' and CATALOG[args.model].alignment_model:
+        required.append(CATALOG[args.model].alignment_model)
+    for name in required:
+        if not model_manager.is_downloaded(name):
+            if not args.download:
+                parser.error(f'Download {name} in the app or pass --download')
+            model_manager._run_download(name)
+            if not model_manager.is_downloaded(name):
+                raise RuntimeError(model_manager._downloads.get(name))
 
     done = threading.Event()
     peak_mib = []
@@ -61,7 +69,7 @@ def main():
         transcriber._load(args.model)
         load_seconds = time.monotonic() - start
         start = time.monotonic()
-        result = transcriber.transcribe(str(args.audio.resolve()), args.model, language=args.language)
+        result = transcriber.transcribe(str(args.audio.resolve()), args.model, language=args.language, output_format=args.output_format)
         inference_seconds = time.monotonic() - start
         print(json.dumps({
             'model': args.model,
@@ -72,6 +80,8 @@ def main():
             'sampled_peak_process_mib': max(peak_mib) if peak_mib else None,
             'language': result.language,
             'text': '\n'.join(s.text for s in result.segments),
+            'output_format': args.output_format,
+            'output': render(result.segments, OutputFormat(args.output_format)),
         }, ensure_ascii=False, indent=2))
     finally:
         transcriber.unload()

@@ -82,10 +82,15 @@ function ModelRow({ model }: { model: ModelInfo }) {
           {model.recommended && <Badge>Recommended</Badge>}
           {model.is_default && <Badge variant="outline">Default</Badge>}
           {model.downloaded && <Badge variant="secondary">Downloaded</Badge>}
-          <Badge variant="outline">{model.output_formats.join(" / ").toUpperCase()}</Badge>
+          <Badge variant="outline">{model.role === "alignment" ? "Subtitle alignment" : model.output_formats.join(" / ").toUpperCase()}</Badge>
           <Badge variant="outline">{model.license}</Badge>
         </div>
         <p className="text-sm text-muted-foreground">{model.vram_estimate}</p>
+        {model.alignment_model && (
+          <p className="text-sm text-muted-foreground">
+            SRT/VTT requires {model.alignment_model}: {model.alignment_downloaded ? "ready" : "download below"}. TXT works without it.
+          </p>
+        )}
         <p className="text-xs text-muted-foreground">
           {model.languages.length ? model.languages.join(", ") : "Multilingual, including English and Mandarin"}
         </p>
@@ -153,7 +158,7 @@ export default function ModelsPage() {
       </div>
 
       <p className="text-sm text-muted-foreground">
-        For English and Mandarin, start with Qwen3-ASR for text or Whisper Turbo for subtitles.
+        For English and Mandarin, start with Qwen3-ASR plus its shared aligner for subtitles, or Whisper Turbo.
         Memory figures are planning estimates for one task at a time, not measured GPU requirements.
       </p>
       {isLoading ? (

@@ -19,22 +19,30 @@ class ModelSpec:
     license: str = "MIT"
     vram: str = "Depends on model size and compute type"
     recommended: bool = False
+    role: str = "transcription"
+    alignment_model: str | None = None
+    timestamp_languages: tuple[str, ...] = ()
 
 
 QWEN_LANGUAGES = tuple("zh en yue ar de fr es pt id it ko ru th vi ja tr hi ms nl sv da fi pl cs fil fa el hu mk ro".split())
 PARAKEET_LANGUAGES = tuple("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split())
+QWEN_ALIGNER = "qwen3-forced-aligner-0.6b"
+# Japanese/Korean need additional upstream tokenizers not installed by this app.
+ALIGNMENT_LANGUAGES = tuple("zh en yue fr de it pt ru es".split())
 
 CATALOG = {
     "qwen3-asr-1.7b": ModelSpec(
         "qwen3-asr-1.7b", "Qwen/Qwen3-ASR-1.7B-hf", "qwen3-asr",
-        "English and Mandarin text transcription. Review mixed-language recordings for omissions.",
-        QWEN_LANGUAGES, timestamps=False, license="Apache-2.0",
+        "English and Mandarin transcription; subtitles with the shared Qwen aligner. Review mixed-language recordings for omissions.",
+        QWEN_LANGUAGES, license="Apache-2.0",
+        alignment_model=QWEN_ALIGNER, timestamp_languages=ALIGNMENT_LANGUAGES,
         vram="Estimated 6–8 GB (BF16, batch 1, 20 s chunks)", recommended=True,
     ),
     "qwen3-asr-0.6b": ModelSpec(
         "qwen3-asr-0.6b", "Qwen/Qwen3-ASR-0.6B-hf", "qwen3-asr",
-        "English and Mandarin with more VRAM headroom. Text output.",
-        QWEN_LANGUAGES, timestamps=False, license="Apache-2.0",
+        "English and Mandarin with more VRAM headroom; subtitles with the shared Qwen aligner.",
+        QWEN_LANGUAGES, license="Apache-2.0",
+        alignment_model=QWEN_ALIGNER, timestamp_languages=ALIGNMENT_LANGUAGES,
         vram="Estimated 3–4 GB (BF16, batch 1, 20 s chunks)", recommended=True,
     ),
     "parakeet-tdt-0.6b-v3": ModelSpec(
@@ -48,6 +56,12 @@ CATALOG = {
         "Compact, fast English-only text transcription. Does not support Mandarin.",
         ("en",), timestamps=False, license="Apache-2.0",
         vram="Estimated 2–4 GB (FP32, batch 1, 20 s chunks)",
+    ),
+    QWEN_ALIGNER: ModelSpec(
+        QWEN_ALIGNER, "Qwen/Qwen3-ForcedAligner-0.6B-hf", "qwen3-aligner",
+        "Shared subtitle timing model for both Qwen3-ASR models. Download once to enable SRT/VTT.",
+        ALIGNMENT_LANGUAGES, language_hint=False, timestamps=False, license="Apache-2.0",
+        vram="Runs after the ASR model is unloaded; batch 1, 20 s chunks", role="alignment",
     ),
 }
 for name, repo in _MODELS.items():
@@ -72,9 +86,13 @@ def runtime_available(spec: ModelSpec) -> bool:
 
 def validate_options(name: str, output_format: str, language: str | None) -> None:
     spec = CATALOG[name]
+    if spec.role != "transcription":
+        raise ValueError("Select a transcription model. The forced aligner is a shared subtitle dependency.")
     if output_format != "txt" and not spec.timestamps:
         raise ValueError(f"{name} supports TXT only. Use Whisper or Parakeet for SRT/VTT subtitles.")
     if language and not spec.language_hint:
         raise ValueError(f"{name} detects language automatically and cannot accept a language hint.")
     if language and spec.languages and language not in spec.languages:
         raise ValueError(f"Language '{language}' is not supported by {name}.")
+    if output_format != "txt" and spec.timestamp_languages and language and language not in spec.timestamp_languages:
+        raise ValueError(f"Qwen subtitles support {', '.join(spec.timestamp_languages)} in this app. Use TXT for '{language}'.")

@@ -82,10 +82,13 @@ def list_models() -> list[ModelInfo]:
             size_bytes=_dir_size(directory) if downloaded else None,
             engine=spec.engine, description=spec.description, languages=list(spec.languages),
             supports_language_hint=spec.language_hint,
-            output_formats=["txt", "srt", "vtt"] if spec.timestamps else ["txt"],
+            output_formats=(["txt", "srt", "vtt"] if spec.timestamps else ["txt"]) if spec.role == "transcription" else [],
             license=spec.license, model_url=f"https://huggingface.co/{spec.repo}",
             vram_estimate=spec.vram, recommended=spec.recommended,
             runtime_available=runtime_available(spec), is_default=name == settings.default_model,
+            role=spec.role, alignment_model=spec.alignment_model,
+            alignment_downloaded=bool(spec.alignment_model and is_downloaded(spec.alignment_model)),
+            timestamp_languages=list(spec.timestamp_languages),
         ))
     return out
 

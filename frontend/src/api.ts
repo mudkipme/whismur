@@ -49,6 +49,10 @@ export interface ModelInfo {
   recommended: boolean;
   runtime_available: boolean;
   is_default: boolean;
+  role: "transcription" | "alignment";
+  alignment_model: string | null;
+  alignment_downloaded: boolean;
+  timestamp_languages: string[];
 }
 
 export interface GpuInfo {
