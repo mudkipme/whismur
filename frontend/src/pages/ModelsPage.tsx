@@ -13,6 +13,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { humanizeBytes } from "@/lib/format";
 
@@ -46,7 +47,15 @@ function GpuStatus() {
   );
 }
 
-function ModelRow({ model }: { model: ModelInfo }) {
+function ModelRow({
+  model,
+  sharedAliases,
+  dependentModels,
+}: {
+  model: ModelInfo;
+  sharedAliases: string[];
+  dependentModels: string[];
+}) {
   const queryClient = useQueryClient();
 
   const downloadMutation = useMutation({
@@ -70,6 +79,22 @@ function ModelRow({ model }: { model: ModelInfo }) {
   });
 
   const downloading = model.downloading || downloadMutation.isPending;
+  const progressPercent =
+    model.download_progress != null
+      ? Math.round(model.download_progress * 100)
+      : null;
+
+  const deleteDescription = [
+    "The model files will be removed from disk and must be re-downloaded to use again.",
+    sharedAliases.length > 0
+      ? `Also removes shared weights for: ${sharedAliases.join(", ")}.`
+      : null,
+    dependentModels.length > 0
+      ? `SRT/VTT exports for ${dependentModels.join(", ")} will be unavailable until re-downloaded.`
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <Card className="flex flex-col">
@@ -103,6 +128,14 @@ function ModelRow({ model }: { model: ModelInfo }) {
           </p>
         )}
         {model.download_error && <p role="alert" className="text-sm text-destructive">{model.download_error}</p>}
+        {downloading && progressPercent != null && (
+          <div className="space-y-1">
+            <Progress value={progressPercent} />
+            <div className="text-right text-xs text-muted-foreground">
+              {progressPercent}%
+            </div>
+          </div>
+        )}
         <p className="text-xs text-muted-foreground">
           {model.downloaded ? humanizeBytes(model.size_bytes) : "Not downloaded"}
         </p>
@@ -112,7 +145,7 @@ function ModelRow({ model }: { model: ModelInfo }) {
           {model.downloaded ? (
             <ConfirmDialog
               title={`Delete ${model.name}?`}
-              description="The model files will be removed from disk and must be re-downloaded to use again."
+              description={deleteDescription}
               confirmLabel="Delete"
               onConfirm={() => deleteMutation.mutate()}
               trigger={
@@ -121,20 +154,24 @@ function ModelRow({ model }: { model: ModelInfo }) {
                   size="sm"
                   disabled={downloading || deleteMutation.isPending}
                 >
-                  <Trash2 data-icon="inline-start" /> Delete
+                  <Trash2 /> Delete
                 </Button>
               }
             />
           ) : downloading ? (
             <Button variant="outline" size="sm" disabled>
-              <Loader2 data-icon="inline-start" className="animate-spin" /> Downloading…
+              <Loader2 className="animate-spin" />{" "}
+              {progressPercent != null
+                ? `Downloading… ${progressPercent}%`
+                : "Downloading…"}
             </Button>
           ) : (
             <Button
               size="sm"
+              disabled={!model.runtime_available}
               onClick={() => downloadMutation.mutate()}
             >
-              <Download data-icon="inline-start" /> {model.download_error ? "Retry download" : "Download"}
+              <Download /> {model.download_error ? "Retry download" : "Download"}
             </Button>
           )}
         </div>
@@ -172,7 +209,16 @@ export default function ModelsPage() {
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
           {models.map((m) => (
-            <ModelRow key={m.name} model={m} />
+            <ModelRow
+              key={m.name}
+              model={m}
+              sharedAliases={models
+                .filter((other) => other.model_url === m.model_url && other.name !== m.name)
+                .map((other) => other.name)}
+              dependentModels={models
+                .filter((other) => other.alignment_model === m.name)
+                .map((other) => other.name)}
+            />
           ))}
         </div>
       )}

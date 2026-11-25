@@ -7,32 +7,42 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from .. import model_manager
-from ..catalog import CATALOG
+from ..catalog import CATALOG, runtime_available
 from ..events import broker
 from ..db import session_scope
 from ..models import Task
 from ..schemas import MessageResponse, ModelInfo, OutputFormat, TaskStatus
+from ..worker import worker
 
 router = APIRouter(prefix="/api/models", tags=["models"])
 
 
 @router.get("", response_model=List[ModelInfo])
-async def list_models() -> List[ModelInfo]:
+def list_models() -> List[ModelInfo]:
     return model_manager.list_models()
 
 
 @router.post("/{name}/download", response_model=MessageResponse)
-async def download_model(name: str) -> MessageResponse:
-    try:
-        model_manager.start_download(name)
-    except KeyError:
+def download_model(name: str) -> MessageResponse:
+    spec = CATALOG.get(name)
+    if spec is None:
         raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
+    if not runtime_available(spec):
+        raise HTTPException(
+            status_code=400,
+            detail="Install backend/requirements-transformers.txt and restart to use this model.",
+        )
+    if model_manager.is_downloaded(name):
+        return MessageResponse(message=f"Model '{name}' is already downloaded")
+    if model_manager.is_downloading(name):
+        return MessageResponse(message=f"Model '{name}' is already downloading")
+    model_manager.start_download(name)
     broker.publish({"event": "models"})
     return MessageResponse(message=f"Downloading '{name}'")
 
 
 @router.delete("/{name}", response_model=MessageResponse)
-async def delete_model(name: str) -> MessageResponse:
+def delete_model(name: str) -> MessageResponse:
     if name not in model_manager.MODEL_REPOS:
         raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
     if model_manager.is_downloading(name):
@@ -52,5 +62,6 @@ async def delete_model(name: str) -> MessageResponse:
         raise HTTPException(status_code=409, detail=str(exc))
     if not deleted:
         raise HTTPException(status_code=404, detail="Model is not downloaded")
+    worker.unload_models(aliases)
     broker.publish({"event": "models"})
     return MessageResponse(message=f"Deleted '{name}'")

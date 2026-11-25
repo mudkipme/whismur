@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 import { AudioLines, Boxes, ListChecks } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -64,6 +64,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<TasksPage />} />
           <Route path="/models" element={<ModelsPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>
     </div>

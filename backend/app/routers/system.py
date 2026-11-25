@@ -16,7 +16,7 @@ async def health() -> dict:
 
 
 @router.get("/gpu", response_model=GpuInfo)
-async def gpu() -> GpuInfo:
+def gpu() -> GpuInfo:
     count = cuda_device_count()
     return GpuInfo(
         available=count > 0,

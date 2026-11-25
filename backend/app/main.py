@@ -9,7 +9,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -28,6 +28,7 @@ logger = logging.getLogger("whismur")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.ensure_dirs()
     broker.bind_loop(asyncio.get_running_loop())
     init_db()
     if not gpu_available():
@@ -54,20 +55,21 @@ app.include_router(events.router)
 
 
 # --- Static SPA (optional; present in the Docker image) -------------------
-_index = settings.static_dir / "index.html"
+_static_root = settings.static_dir.resolve()
+_index = _static_root / "index.html"
 if _index.exists():
-    app.mount(
-        "/assets",
-        StaticFiles(directory=settings.static_dir / "assets"),
-        name="assets",
-    )
+    _assets = _static_root / "assets"
+    if _assets.is_dir():
+        app.mount("/assets", StaticFiles(directory=_assets), name="assets")
 
     @app.get("/{full_path:path}", include_in_schema=False)
     async def spa(full_path: str):
-        # API routes are matched earlier; everything else serves the SPA shell.
-        candidate = settings.static_dir / full_path
-        if full_path and candidate.is_file():
-            return FileResponse(candidate)
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Not found")
+        if full_path:
+            candidate = (_static_root / full_path).resolve()
+            if candidate.is_relative_to(_static_root) and candidate.is_file():
+                return FileResponse(candidate)
         return FileResponse(_index)
 else:
     @app.get("/", include_in_schema=False)

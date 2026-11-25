@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Inbox, Loader2 } from "lucide-react";
 
@@ -11,6 +12,15 @@ export default function TasksPage() {
     isLoading,
     isError,
   } = useQuery({ queryKey: ["tasks"], queryFn: listTasks });
+
+  const [now, setNow] = useState(() => Date.now());
+  const hasTasks = tasks.length > 0;
+  useEffect(() => {
+    if (!hasTasks) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [hasTasks]);
 
   return (
     <div className="space-y-6">
@@ -35,7 +45,7 @@ export default function TasksPage() {
         ) : (
           <div className="space-y-3">
             {tasks.map((task) => (
-              <TaskItem key={task.id} task={task} />
+              <TaskItem key={task.id} task={task} now={now} />
             ))}
           </div>
         )}

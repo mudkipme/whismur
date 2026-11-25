@@ -4,7 +4,7 @@ import gc
 
 import numpy as np
 
-from .audio_chunks import decoded_audio, iter_chunks
+from .audio_chunks import SAMPLE_RATE, decoded_audio, iter_chunks
 from .catalog import ALIGNMENT_LANGUAGES, CATALOG
 from .config import settings
 from .subtitles import Segment
@@ -29,7 +29,7 @@ def timed_segments(tokens, offset, duration):
         token_start = max(0.0, min(float(token['start']), duration))
         token_end = max(token_start, min(float(token['end']), duration))
         if text and part.startswith(' ') and (len(text) >= 72 or token_end - start > 6):
-            segments.append(Segment(offset + start, offset + max(end, start + 0.01), text.strip()))
+            segments.append(Segment(offset + start, offset + min(duration, max(end, start + 0.01)), text.strip()))
             text = ""
         if not text:
             start = token_start
@@ -91,7 +91,7 @@ class TransformerBackend:
                 if detected:
                     languages[detected] += len(samples)
                 if on_progress:
-                    on_progress(min((offset + len(samples) / 16000) / duration, 1.0) * (0.7 if alignment_path else 1.0))
+                    on_progress(min((offset + len(samples) / SAMPLE_RATE) / duration, 1.0) * (0.7 if alignment_path else 1.0))
             if alignment_path is not None:
                 # Keep only text and disk-backed audio between passes. Never
                 # hold ASR and alignment weights on the GPU simultaneously.
@@ -105,7 +105,7 @@ class TransformerBackend:
                     try:
                         for index, (offset, count, text, detected) in enumerate(alignment_chunks):
                             check_cancel()
-                            audio.setpos(round(offset * 16000))
+                            audio.setpos(round(offset * SAMPLE_RATE))
                             samples = np.frombuffer(audio.readframes(count), dtype='<i2').astype(np.float32) / 32768
                             segments.extend(aligner.align(samples, text, detected, offset))
                             check_cancel()
@@ -120,7 +120,7 @@ class TransformerBackend:
         return segments, detected, None, duration
 
     def _infer(self, samples, offset, language, stopping):
-        duration = len(samples) / 16000
+        duration = len(samples) / SAMPLE_RATE
         if self.engine == 'qwen3-asr':
             inputs = self.processor.apply_transcription_request(
                 audio=samples, language=language,
@@ -133,7 +133,7 @@ class TransformerBackend:
             text = parsed['transcription'].strip()
             detected = language or LANGUAGE_CODES.get(parsed.get('language'))
         else:
-            inputs = self.processor(samples, sampling_rate=16000, return_tensors='pt').to(self.model.device, self.model.dtype)
+            inputs = self.processor(samples, sampling_rate=SAMPLE_RATE, return_tensors='pt').to(self.model.device, self.model.dtype)
             if self.engine == 'parakeet':
                 output = self.model.generate(**inputs, return_dict_in_generate=True)
                 _, timestamps = self.processor.decode(output.sequences, durations=output.durations, skip_special_tokens=True)

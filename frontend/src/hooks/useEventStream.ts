@@ -11,7 +11,6 @@ import type { Task } from "@/api";
  *  - `task`         -> full Task JSON; merged into the ['tasks'] cache.
  *  - `task_deleted` -> { id };       removed from the ['tasks'] cache.
  *  - `models`       -> (no payload); invalidates ['models'].
- *  - `ping`         -> ignored (keep-alive).
  *
  * EventSource auto-reconnects on drops, so no manual retry logic is needed.
  */
@@ -20,28 +19,25 @@ export function useEventStream() {
 
   useEffect(() => {
     const source = new EventSource("/api/events");
+    let hadError = false;
 
     const upsertTask = (incoming: Task) => {
       queryClient.setQueryData<Task[]>(["tasks"], (prev) => {
         const list = prev ?? [];
         const idx = list.findIndex((t) => t.id === incoming.id);
         if (idx === -1) {
-          // newest first
           return [incoming, ...list];
         }
         const next = list.slice();
         next[idx] = { ...next[idx], ...incoming };
         return next;
       });
-      // Keep any single-task cache in sync too.
-      queryClient.setQueryData<Task>(["task", incoming.id], incoming);
     };
 
     const removeTask = (id: string) => {
       queryClient.setQueryData<Task[]>(["tasks"], (prev) =>
         (prev ?? []).filter((t) => t.id !== id),
       );
-      queryClient.removeQueries({ queryKey: ["task", id] });
     };
 
     const onTask = (event: MessageEvent) => {
@@ -65,11 +61,24 @@ export function useEventStream() {
       queryClient.invalidateQueries({ queryKey: ["models"] });
     };
 
+    source.onerror = () => {
+      hadError = true;
+    };
+    source.onopen = () => {
+      if (hadError) {
+        hadError = false;
+        queryClient.invalidateQueries({ queryKey: ["tasks"] });
+        queryClient.invalidateQueries({ queryKey: ["models"] });
+      }
+    };
+
     source.addEventListener("task", onTask as EventListener);
     source.addEventListener("task_deleted", onTaskDeleted as EventListener);
     source.addEventListener("models", onModels as EventListener);
 
     return () => {
+      source.onerror = null;
+      source.onopen = null;
       source.removeEventListener("task", onTask as EventListener);
       source.removeEventListener(
         "task_deleted",

@@ -1,7 +1,7 @@
 # Whismur Frontend
 
 React + TypeScript + Vite + Tailwind + shadcn/ui UI for the Whismur
-faster-whisper transcription service.
+transcription service.
 
 ## Development
 
@@ -27,5 +27,5 @@ production (so no proxy is needed there).
 
 - Live task progress is driven by a single `EventSource('/api/events')` SSE
   connection (see `src/hooks/useEventStream.ts`) that updates the TanStack
-  Query cache — no polling.
+  Query cache. The Models page also polls every 3s while downloads are active.
 - The app defaults to dark mode (`<html class="dark">`).

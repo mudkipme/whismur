@@ -28,10 +28,16 @@ class EventBroker:
 
     def publish(self, event: Dict[str, Any]) -> None:
         loop = self._loop
-        if loop is None:
+        if loop is None or loop.is_closed():
             return
+        try:
+            loop.call_soon_threadsafe(self._fan_out, event)
+        except RuntimeError:
+            pass
+
+    def _fan_out(self, event: Dict[str, Any]) -> None:
         for queue in list(self._subscribers):
-            loop.call_soon_threadsafe(self._safe_put, queue, event)
+            self._safe_put(queue, event)
 
     @staticmethod
     def _safe_put(queue: asyncio.Queue, event: Dict[str, Any]) -> None:

@@ -3,6 +3,7 @@ import gc
 import math
 import unicodedata
 
+from .audio_chunks import SAMPLE_RATE
 from .catalog import ALIGNMENT_LANGUAGES
 from .subtitles import Segment
 
@@ -94,7 +95,7 @@ class QwenAligner:
             logits=output.logits, input_ids=inputs['input_ids'], word_lists=word_lists,
             timestamp_token_id=self.model.config.timestamp_token_id,
         )[0]
-        return aligned_segments(transcript, tokens, offset, len(samples) / 16000)
+        return aligned_segments(transcript, tokens, offset, len(samples) / SAMPLE_RATE)
 
     def release(self):
         import torch

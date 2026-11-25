@@ -5,7 +5,7 @@ Supports faster-whisper, Qwen3-ASR, Parakeet TDT v3, and Granite Speech TurboCTC
 
 For **English and Mandarin on an RTX 3060**, use **Qwen3-ASR 1.7B** for transcription
 accuracy, **Qwen3-ASR 0.6B** for more memory headroom, or **Whisper large-v3-turbo**.
-Qwen SRT/VTT exports use the shared **Qwen3 Forced Aligner 0.6B** download. See the [2026 model comparison and project review](docs/asr-models-2026.md).
+Qwen SRT/VTT exports use the shared **Qwen3 Forced Aligner 0.6B** download.
 
 - 🎬 Transcribe **uploaded audio/video** (anything ffmpeg can decode), any
   **URL supported by yt-dlp**, or a **microphone** recording.
@@ -91,6 +91,7 @@ Interactive docs at `/docs`. Summary:
 
 | Method | Path                          | Description                              |
 | ------ | ----------------------------- | ---------------------------------------- |
+| GET    | `/api/system/health`          | Health check                             |
 | GET    | `/api/system/gpu`             | GPU availability / device count          |
 | GET    | `/api/models`                 | List models + download status            |
 | POST   | `/api/models/{name}/download` | Start downloading a model                |
@@ -149,7 +150,7 @@ The optional Qwen alignment checkpoint runs through the same Transformers runtim
 - The language selector offers auto-detection, English and Mandarin hints
   where supported; the API accepts other model-supported language codes. Review
   mixed-language output carefully: our Qwen smoke test omitted short Mandarin
-  passages embedded in longer English chunks. See the model comparison for results.
+  passages embedded in longer English chunks.
 - Transformer audio is decoded to temporary disk storage, then processed one
   chunk at a time. Quiet boundaries are preferred, but continuous speech may be
   split mid-word. Test long recordings for boundary errors. Temporary PCM uses
@@ -203,8 +204,7 @@ with `nvidia-smi`. Sampling can miss brief peaks; it is not a hard memory limit.
 For Qwen SRT/VTT, inference time includes loading and running the aligner.
 
 The integration was smoke-tested on an RTX 3060 with all five selected checkpoints,
-including separate English/Mandarin recordings. See the comparison document for
-sampled VRAM and mixed-language limitations. The Docker image was not built in
+including separate English/Mandarin recordings. The Docker image was not built in
 this review; its pinned CUDA Python runtime was tested locally.
 
 Qwen subtitle alignment was also tested on the RTX 3060 (2026-10-04): both ASR

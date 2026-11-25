@@ -1,6 +1,7 @@
 """Task endpoints: create / list / inspect / download / cancel / delete."""
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 from typing import List, Optional
@@ -48,10 +49,16 @@ def _normalize_language(language: Optional[str]) -> Optional[str]:
     return language
 
 
+def _safe_download_stem(source_name: str, source_type: SourceType, fallback: str) -> str:
+    raw = source_name if source_type == SourceType.URL else Path(source_name).stem
+    cleaned = re.sub(r'[\\/\r\n\0"]+', "_", raw).strip(" .")
+    return cleaned or fallback
+
+
 @router.post("", response_model=TaskCreateResponse)
-async def create_task(
+def create_task(
     source_type: SourceType = Form(...),
-    model: str = Form(None),
+    model: Optional[str] = Form(None),
     output_format: OutputFormat = Form(OutputFormat.SRT),
     language: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
@@ -86,13 +93,16 @@ async def create_task(
             raise HTTPException(status_code=400, detail="A file upload is required.")
         suffix = Path(file.filename or "").suffix
         if not suffix:
-            suffix = _MIME_EXT.get(file.content_type or "", ".webm")
+            mime = (file.content_type or "").split(";", 1)[0].strip().lower()
+            suffix = _MIME_EXT.get(mime, ".webm")
+        settings.uploads_dir.mkdir(parents=True, exist_ok=True)
         dest = settings.uploads_dir / f"{task_id}{suffix}"
         with dest.open("wb") as out:
             shutil.copyfileobj(file.file, out)
         audio_path = str(dest)
         source_name = file.filename or f"recording{suffix}"
     else:  # URL
+        url = (url or "").strip()
         if not url:
             raise HTTPException(status_code=400, detail="A URL is required.")
         source_url = url
@@ -107,7 +117,7 @@ async def create_task(
         source_url=source_url,
         model=model,
         output_format=output_format,
-        forced_language=_normalize_language(language),
+        forced_language=language,
     )
     with session_scope() as s:
         s.add(task)
@@ -120,14 +130,14 @@ async def create_task(
 
 
 @router.get("", response_model=List[TaskOut])
-async def list_tasks() -> List[TaskOut]:
+def list_tasks() -> List[TaskOut]:
     with session_scope() as s:
         tasks = s.exec(select(Task).order_by(Task.created_at.desc())).all()
         return [task_to_out(t) for t in tasks]
 
 
 @router.get("/{task_id}", response_model=TaskOut)
-async def get_task(task_id: str) -> TaskOut:
+def get_task(task_id: str) -> TaskOut:
     with session_scope() as s:
         task = s.get(Task, task_id)
         if task is None:
@@ -136,7 +146,7 @@ async def get_task(task_id: str) -> TaskOut:
 
 
 @router.get("/{task_id}/download")
-async def download_result(task_id: str):
+def download_result(task_id: str):
     with session_scope() as s:
         task = s.get(Task, task_id)
         if task is None:
@@ -146,11 +156,12 @@ async def download_result(task_id: str):
         result_path = task.result_path
         output_format = task.output_format
         source_name = task.source_name
+        source_type = task.source_type
 
     if not Path(result_path).exists():
         raise HTTPException(status_code=410, detail="Result file missing")
 
-    stem = Path(source_name).stem or task_id
+    stem = _safe_download_stem(source_name, source_type, task_id)
     filename = f"{stem}.{output_format.value}"
     media_types = {
         OutputFormat.TXT: "text/plain",
@@ -165,7 +176,7 @@ async def download_result(task_id: str):
 
 
 @router.post("/{task_id}/cancel", response_model=MessageResponse)
-async def cancel_task(task_id: str) -> MessageResponse:
+def cancel_task(task_id: str) -> MessageResponse:
     with session_scope() as s:
         if s.get(Task, task_id) is None:
             raise HTTPException(status_code=404, detail="Task not found")
@@ -175,7 +186,7 @@ async def cancel_task(task_id: str) -> MessageResponse:
 
 
 @router.delete("/{task_id}", response_model=MessageResponse)
-async def delete_task(task_id: str) -> MessageResponse:
+def delete_task(task_id: str) -> MessageResponse:
     worker.cancel(task_id)  # stop it if active; ignore if already finished
     with session_scope() as s:
         task = s.get(Task, task_id)

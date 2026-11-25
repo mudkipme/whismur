@@ -89,7 +89,7 @@ def validate_options(name: str, output_format: str, language: str | None) -> Non
     if spec.role != "transcription":
         raise ValueError("Select a transcription model. The forced aligner is a shared subtitle dependency.")
     if output_format != "txt" and not spec.timestamps:
-        raise ValueError(f"{name} supports TXT only. Use Whisper or Parakeet for SRT/VTT subtitles.")
+        raise ValueError(f"{name} supports TXT only. Use Whisper, Qwen (with aligner), or Parakeet for SRT/VTT subtitles.")
     if language and not spec.language_hint:
         raise ValueError(f"{name} detects language automatically and cannot accept a language hint.")
     if language and spec.languages and language not in spec.languages:

@@ -1,8 +1,8 @@
 """Application configuration.
 
 Paths and runtime settings are read from environment variables (prefixed with
-``WHISMUR_``) with sensible container-friendly defaults. All directories are
-created at import time so the rest of the app can assume they exist.
+``WHISMUR_``) with sensible container-friendly defaults. Call
+``settings.ensure_dirs()`` during startup before accessing storage.
 """
 from __future__ import annotations
 
@@ -57,4 +57,3 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-settings.ensure_dirs()

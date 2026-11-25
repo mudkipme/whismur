@@ -15,7 +15,7 @@ export function humanizeBytes(bytes?: number | null): string {
 /** Format a duration in seconds, e.g. 3725 -> "1h 2m 5s". */
 export function formatDuration(seconds?: number | null): string {
   if (seconds == null || !Number.isFinite(seconds)) return "—";
-  const total = Math.round(seconds);
+  const total = Math.round(Math.max(0, seconds));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
   const s = total % 60;
@@ -26,39 +26,29 @@ export function formatDuration(seconds?: number | null): string {
   return parts.join(" ");
 }
 
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+const TIME_UNITS: [number, number, Intl.RelativeTimeFormatUnit][] = [
+  [60, 1, "second"],
+  [60 * 60, 60, "minute"],
+  [60 * 60 * 24, 60 * 60, "hour"],
+  [60 * 60 * 24 * 7, 60 * 60 * 24, "day"],
+  [60 * 60 * 24 * 30, 60 * 60 * 24 * 7, "week"],
+  [60 * 60 * 24 * 365, 60 * 60 * 24 * 30, "month"],
+  [Infinity, 60 * 60 * 24 * 365, "year"],
+];
+
 /** Relative time from an ISO timestamp, e.g. "5 minutes ago". */
-export function relativeTime(iso?: string | null): string {
+export function relativeTime(iso?: string | null, now = Date.now()): string {
   if (!iso) return "";
   const then = new Date(iso).getTime();
   if (!Number.isFinite(then)) return "";
-  const diffMs = Date.now() - then;
-  const sec = Math.round(diffMs / 1000);
-
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  const ranges: [number, Intl.RelativeTimeFormatUnit][] = [
-    [60, "second"],
-    [60 * 60, "minute"],
-    [60 * 60 * 24, "hour"],
-    [60 * 60 * 24 * 7, "day"],
-    [60 * 60 * 24 * 30, "week"],
-    [60 * 60 * 24 * 365, "month"],
-    [Infinity, "year"],
-  ];
-  const divisors: Record<string, number> = {
-    second: 1,
-    minute: 60,
-    hour: 60 * 60,
-    day: 60 * 60 * 24,
-    week: 60 * 60 * 24 * 7,
-    month: 60 * 60 * 24 * 30,
-    year: 60 * 60 * 24 * 365,
-  };
-
+  const sec = Math.trunc((now - then) / 1000);
   const absSec = Math.abs(sec);
-  for (const [limit, unit] of ranges) {
+
+  for (const [limit, divisor, unit] of TIME_UNITS) {
     if (absSec < limit) {
-      const value = Math.round(sec / divisors[unit]);
-      return rtf.format(-value, unit);
+      return rtf.format(-Math.trunc(sec / divisor), unit);
     }
   }
   return rtf.format(0, "second");

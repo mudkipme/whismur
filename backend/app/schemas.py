@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import enum
 from datetime import datetime
-from typing import Any, Optional
+from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class TaskStatus(str, enum.Enum):
@@ -77,7 +77,7 @@ class ModelInfo(BaseModel):
     role: str = "transcription"
     alignment_model: Optional[str] = None
     alignment_downloaded: bool = False
-    timestamp_languages: list[str] = []
+    timestamp_languages: list[str] = Field(default_factory=list)
 
 
 class MessageResponse(BaseModel):

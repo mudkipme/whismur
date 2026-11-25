@@ -37,14 +37,29 @@ jobs:
       # faster-whisper/CTranslate2 stack here — a byte-compile catches syntax
       # and import-structure errors in the backend.
       - name: Byte-compile backend
-        run: python3 -m compileall -q backend/app
+        run: python3 -m compileall -q backend/app backend/tests backend/scripts
 
   build-image:
     needs: [check]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     runs-on: debian
     steps:
       - uses: actions/checkout@v6
+
+      - name: Resolve build metadata
+        id: meta
+        run: |
+          {
+            echo "tags<<EOF"
+            if [ "$GITHUB_REF" = "refs/heads/main" ]; then
+              echo "docker-registry.metagross.mudkip.me/${GITHUB_REPOSITORY}:latest"
+              echo "docker-registry.metagross.mudkip.me/${GITHUB_REPOSITORY}:${GITHUB_SHA}"
+            else
+              echo "docker-registry.metagross.mudkip.me/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME}"
+            fi
+            echo "EOF"
+            echo "ytdlp_refresh=$(date -u +%Y-%m-%d)"
+          } >> "$GITHUB_OUTPUT"
 
       # node:lts has no Docker CLI; install the static client (cached, keyed on
       # the version) so login-action and build-push-action can drive the host
@@ -79,53 +94,8 @@ jobs:
           file: Dockerfile
           platforms: linux/amd64
           push: true
-          tags: |
-            docker-registry.metagross.mudkip.me/${{ github.repository }}:latest
-            docker-registry.metagross.mudkip.me/${{ github.repository }}:${{ github.sha }}
-          cache-from: type=registry,ref=docker-registry.metagross.mudkip.me/${{ github.repository }}:buildcache
-          cache-to: type=registry,ref=docker-registry.metagross.mudkip.me/${{ github.repository }}:buildcache,mode=max
-
-  build-image-tag:
-    needs: [check]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-    runs-on: debian
-    steps:
-      - uses: actions/checkout@v6
-
-      # node:lts has no Docker CLI; install the static client (cached, keyed on
-      # the version) so login-action and build-push-action can drive the host
-      # daemon (mounted via the runner's container.options).
-      - name: Cache Docker CLI
-        id: docker-cli
-        uses: actions/cache@v5
-        with:
-          path: /usr/local/bin/docker
-          key: ${{ runner.os }}-docker-cli-29.5.3
-
-      - name: Install Docker CLI
-        if: steps.docker-cli.outputs.cache-hit != 'true'
-        run: |
-          curl -fsSL https://download.docker.com/linux/static/stable/x86_64/docker-29.5.3.tgz \
-            | tar -xz -C /usr/local/bin --strip-components=1 docker/docker
-
-      - uses: docker/setup-buildx-action@v4
-        with:
-          name: whismur-builder
-          cleanup: false
-
-      - uses: docker/login-action@v4
-        with:
-          registry: docker-registry.metagross.mudkip.me
-          username: ${{ secrets.NEXUS_USERNAME }}
-          password: ${{ secrets.NEXUS_PASSWORD }}
-
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile
-          platforms: linux/amd64
-          push: true
-          tags: |
-            docker-registry.metagross.mudkip.me/${{ github.repository }}:${{ github.ref_name }}
+          build-args: |
+            YTDLP_REFRESH=${{ steps.meta.outputs.ytdlp_refresh }}
+          tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=registry,ref=docker-registry.metagross.mudkip.me/${{ github.repository }}:buildcache
           cache-to: type=registry,ref=docker-registry.metagross.mudkip.me/${{ github.repository }}:buildcache,mode=max

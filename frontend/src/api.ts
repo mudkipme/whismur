@@ -112,10 +112,6 @@ export function listTasks(): Promise<Task[]> {
   return request<Task[]>("/api/tasks");
 }
 
-export function getTask(id: string): Promise<Task> {
-  return request<Task>(`/api/tasks/${id}`);
-}
-
 export function createTask(
   input: CreateTaskInput,
 ): Promise<{ id: string; status: TaskStatus }> {

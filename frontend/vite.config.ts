@@ -12,11 +12,6 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      // SSE stream — must stream through without buffering.
-      "/api/events": {
-        target: "http://localhost:8000",
-        changeOrigin: true,
-      },
       "/api": {
         target: "http://localhost:8000",
         changeOrigin: true,

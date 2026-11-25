@@ -1,19 +1,25 @@
 # Frontend
 frontend/node_modules
 frontend/dist
+frontend/*.tsbuildinfo
 
 # Python
 **/__pycache__
 **/*.pyc
 backend/.venv
+backend/tests
+backend/scripts
 .venv
 
 # Local state / data
 data
 *.db
 
-# Tooling
+# Tooling & docs
 .git
+.forgejo
 .agents
+.claude
+skills-lock.json
+docs
 *.md
-!backend/requirements.txt

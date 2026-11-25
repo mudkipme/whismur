@@ -30,6 +30,7 @@ def main():
     parser.add_argument('--output-format', choices=['txt', 'srt', 'vtt'], default='txt')
     parser.add_argument('--download', action='store_true')
     args = parser.parse_args()
+    settings.ensure_dirs()
     if not args.audio.is_file():
         parser.error('Audio file does not exist')
     validate_options(args.model, args.output_format, args.language)

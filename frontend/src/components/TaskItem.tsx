@@ -35,7 +35,7 @@ const STATUS_VARIANT: Record<
   cancelled: "outline",
 };
 
-export function TaskItem({ task }: { task: Task }) {
+export function TaskItem({ task, now }: { task: Task; now: number }) {
   const queryClient = useQueryClient();
 
   const cancelMutation = useMutation({
@@ -99,9 +99,12 @@ export function TaskItem({ task }: { task: Task }) {
                 </>
               ) : null}
               <span>·</span>
-              <span className="inline-flex items-center gap-1">
+              <span
+                className="inline-flex items-center gap-1"
+                title={new Date(task.created_at).toLocaleString()}
+              >
                 <Clock className="h-3 w-3" />
-                {relativeTime(task.created_at)}
+                {relativeTime(task.created_at, now)}
               </span>
             </div>
           </div>
@@ -135,6 +138,7 @@ export function TaskItem({ task }: { task: Task }) {
                   variant="ghost"
                   className="text-muted-foreground hover:text-destructive"
                   aria-label="Delete task"
+                  disabled={deleteMutation.isPending}
                 >
                   <Trash2 className="h-4 w-4" />
                 </Button>

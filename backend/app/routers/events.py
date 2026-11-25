@@ -11,7 +11,7 @@ from ..events import broker
 
 router = APIRouter(tags=["events"])
 
-_PING_INTERVAL = 15.0
+_DISCONNECT_CHECK_INTERVAL = 15.0
 
 
 @router.get("/api/events")
@@ -24,9 +24,10 @@ async def events(request: Request) -> EventSourceResponse:
                 if await request.is_disconnected():
                     break
                 try:
-                    event = await asyncio.wait_for(queue.get(), timeout=_PING_INTERVAL)
+                    event = await asyncio.wait_for(
+                        queue.get(), timeout=_DISCONNECT_CHECK_INTERVAL
+                    )
                 except asyncio.TimeoutError:
-                    yield {"event": "ping", "data": "{}"}
                     continue
                 yield {
                     "event": event.get("event", "message"),

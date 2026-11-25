@@ -64,6 +64,9 @@ class Transcriber:
     def is_loaded(self) -> bool:
         return self._model is not None
 
+    def loaded_model(self) -> Optional[str]:
+        return self._model_name
+
     def _free(self) -> None:
         """Release the current model's VRAM.
 
@@ -91,7 +94,7 @@ class Transcriber:
 
         # Free the previous model's VRAM *before* allocating the next one, so
         # switching models doesn't transiently hold both in memory (avoids OOM
-        # when going e.g. large-v3 -> large-v3).
+        # when going e.g. large-v3 -> qwen3-asr-1.7b).
         self._free()
 
         path = model_path(model_name)
@@ -185,7 +188,11 @@ class Transcriber:
         return TranscriptionResult(
             segments=results,
             language=info.language,
-            language_probability=float(info.language_probability or 0.0),
+            language_probability=(
+                float(info.language_probability)
+                if info.language_probability is not None
+                else None
+            ),
             duration=duration,
         )
 

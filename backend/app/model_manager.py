@@ -5,9 +5,11 @@ import json
 import logging
 import shutil
 import threading
+import time
 from pathlib import Path
 
 from huggingface_hub import snapshot_download
+from huggingface_hub.utils import tqdm as hf_tqdm
 
 from .catalog import CATALOG, runtime_available
 from .config import settings
@@ -16,7 +18,6 @@ from .schemas import ModelInfo
 
 logger = logging.getLogger(__name__)
 MODEL_REPOS = {name: spec.repo for name, spec in CATALOG.items()}
-MODEL_NAMES = list(CATALOG)
 _downloads: dict[str, dict] = {}
 _lock = threading.Lock()
 
@@ -68,6 +69,8 @@ def _dir_size(path: Path) -> int:
 def list_models() -> list[ModelInfo]:
     with _lock:
         downloads = dict(_downloads)
+    repo_sizes: dict[str, int] = {}
+    aligner_ready: dict[str, bool] = {}
     out = []
     for name, spec in CATALOG.items():
         downloaded = is_downloaded(name)
@@ -75,11 +78,21 @@ def list_models() -> list[ModelInfo]:
                    if MODEL_REPOS[alias] == spec.repo and state.get("error") is None),
                   downloads.get(name, {}))
         directory = _model_dir(name)
+        size_bytes = None
+        if downloaded and directory is not None:
+            if spec.repo not in repo_sizes:
+                repo_sizes[spec.repo] = _dir_size(directory)
+            size_bytes = repo_sizes[spec.repo]
+        alignment_downloaded = False
+        if spec.alignment_model:
+            if spec.alignment_model not in aligner_ready:
+                aligner_ready[spec.alignment_model] = is_downloaded(spec.alignment_model)
+            alignment_downloaded = aligner_ready[spec.alignment_model]
         out.append(ModelInfo(
             name=name, downloaded=downloaded,
             downloading=bool(dl) and dl.get("error") is None,
             download_progress=dl.get("progress"), download_error=dl.get("error"),
-            size_bytes=_dir_size(directory) if downloaded else None,
+            size_bytes=size_bytes,
             engine=spec.engine, description=spec.description, languages=list(spec.languages),
             supports_language_hint=spec.language_hint,
             output_formats=(["txt", "srt", "vtt"] if spec.timestamps else ["txt"]) if spec.role == "transcription" else [],
@@ -87,7 +100,7 @@ def list_models() -> list[ModelInfo]:
             vram_estimate=spec.vram, recommended=spec.recommended,
             runtime_available=runtime_available(spec), is_default=name == settings.default_model,
             role=spec.role, alignment_model=spec.alignment_model,
-            alignment_downloaded=bool(spec.alignment_model and is_downloaded(spec.alignment_model)),
+            alignment_downloaded=alignment_downloaded,
             timestamp_languages=list(spec.timestamp_languages),
         ))
     return out
@@ -99,27 +112,90 @@ def is_downloading(name: str) -> bool:
                    for alias, state in _downloads.items())
 
 
+def _make_progress_class(name: str):
+    bar_lock = threading.Lock()
+    byte_bars: list = []
+    file_bars: list = []
+    last_published = -1.0
+    last_published_at = 0.0
+
+    def report() -> None:
+        nonlocal last_published, last_published_at
+        with bar_lock:
+            bars = [b for b in byte_bars if (b.total or 0) > 0]
+            if not bars:
+                bars = [b for b in file_bars if (b.total or 0) > 0]
+            if not bars:
+                return
+            total = sum(b.total for b in bars)
+            done = sum(min(b.n or 0, b.total) for b in bars)
+            ratio = min(done / total, 0.99) if total > 0 else 0.0
+            now = time.monotonic()
+            should_publish = (
+                abs(ratio - last_published) >= 0.02
+                or now - last_published_at >= 0.5
+            )
+            if should_publish:
+                last_published = ratio
+                last_published_at = now
+
+        with _lock:
+            state = _downloads.get(name)
+            if state is not None and state.get("error") is None:
+                state["progress"] = round(ratio, 4)
+        if should_publish:
+            broker.publish({"event": "models"})
+
+    class _DownloadProgressBar(hf_tqdm):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            is_bytes = kwargs.get("unit") == "B" or bool(kwargs.get("unit_scale"))
+            with bar_lock:
+                (byte_bars if is_bytes else file_bars).append(self)
+
+        def update(self, n=1):
+            result = super().update(n)
+            report()
+            return result
+
+        def close(self):
+            try:
+                super().close()
+            finally:
+                report()
+
+    return _DownloadProgressBar
+
+
 def _run_download(name: str) -> None:
     spec = CATALOG[name]
     try:
+        settings.models_dir.mkdir(parents=True, exist_ok=True)
         # Avoid duplicate .nemo/GGUF/PyTorch weights in repositories which offer
         # multiple runtimes. Never download or execute remote Python code.
         patterns = ["*.json", "*.txt", "*.model", "*.jinja", "*.safetensors", "README.md", "LICENSE*", "NOTICE*"]
         if spec.engine == "faster-whisper":
             patterns += ["model.bin", "vocabulary.*"]
         snapshot = Path(snapshot_download(
-            repo_id=spec.repo, cache_dir=str(settings.models_dir), allow_patterns=patterns,
+            repo_id=spec.repo,
+            cache_dir=str(settings.models_dir),
+            allow_patterns=patterns,
+            tqdm_class=_make_progress_class(name),
         ))
         files = [str(p.relative_to(snapshot)) for p in snapshot.rglob("*") if p.is_file()]
         if "config.json" not in files or not any(f == "model.bin" or f.endswith(".safetensors") for f in files):
             raise RuntimeError("Downloaded snapshot is missing model weights or configuration")
-        manifest = _manifest(name)
-        manifest.parent.mkdir(exist_ok=True)
-        temporary = manifest.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"revision": snapshot.name, "files": files}))
-        temporary.replace(manifest)
+        aliases = [n for n in CATALOG if MODEL_REPOS[n] == spec.repo]
+        payload = json.dumps({"revision": snapshot.name, "files": files})
+        for alias in aliases:
+            manifest = _manifest(alias)
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            temporary = manifest.with_suffix(".tmp")
+            temporary.write_text(payload)
+            temporary.replace(manifest)
         with _lock:
-            _downloads.pop(name, None)
+            for alias in aliases:
+                _downloads.pop(alias, None)
         logger.info("Downloaded model %s", name)
     except Exception as exc:
         logger.exception("Failed to download model %s", name)
@@ -144,11 +220,13 @@ def start_download(name: str) -> None:
 
 def delete_model(name: str) -> bool:
     directory = _model_dir(name)
+    if directory is None:
+        return False
     with _lock:
         aliases = [n for n in CATALOG if MODEL_REPOS[n] == MODEL_REPOS[name]]
         if any(n in _downloads and not _downloads[n].get("error") for n in aliases):
             raise ValueError("Model is currently downloading")
-        if directory is None or not directory.exists():
+        if not directory.exists():
             return False
         shutil.rmtree(directory)
         for alias in aliases:

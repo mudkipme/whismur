@@ -43,6 +43,19 @@ import { formatDuration } from "@/lib/format";
 
 const OUTPUT_FORMATS: OutputFormat[] = ["srt", "vtt", "txt"];
 
+const RECORDING_EXT: Record<string, string> = {
+  "audio/webm": ".webm",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+};
+
+function recordingFileName(mimeType: string): string {
+  const base = mimeType.split(";")[0].trim().toLowerCase();
+  return `recording${RECORDING_EXT[base] ?? ".webm"}`;
+}
+
 function useModels() {
   return useQuery({ queryKey: ["models"], queryFn: listModels });
 }
@@ -75,7 +88,6 @@ export function NewTranscription() {
   const transcriptionModels = models.filter((m) => m.role === "transcription");
   const downloaded = transcriptionModels.filter((m) => m.downloaded && m.runtime_available);
 
-  // Default the model selection to the first downloaded one.
   useEffect(() => {
     if (!model && downloaded.length > 0) {
       setModel((downloaded.find((m) => m.is_default) ?? downloaded[0]).name);
@@ -123,8 +135,9 @@ export function NewTranscription() {
 
   // --- Microphone recording ----------------------------------------------
   async function startRecording() {
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         audio: true,
       });
       const recorder = new MediaRecorder(stream);
@@ -137,7 +150,7 @@ export function NewTranscription() {
           type: recorder.mimeType || "audio/webm",
         });
         setRecordedBlob(blob);
-        stream.getTracks().forEach((t) => t.stop());
+        stream?.getTracks().forEach((t) => t.stop());
       };
       mediaRecorderRef.current = recorder;
       setRecordedBlob(null);
@@ -149,6 +162,7 @@ export function NewTranscription() {
         1000,
       );
     } catch {
+      stream?.getTracks().forEach((t) => t.stop());
       toast.error("Could not access microphone");
     }
   }
@@ -165,8 +179,14 @@ export function NewTranscription() {
   useEffect(() => {
     return () => {
       if (timerRef.current) window.clearInterval(timerRef.current);
-      if (mediaRecorderRef.current?.state === "recording") {
-        mediaRecorderRef.current.stop();
+      const recorder = mediaRecorderRef.current;
+      if (recorder) {
+        recorder.onstop = () => {
+          recorder.stream.getTracks().forEach((t) => t.stop());
+        };
+        if (recorder.state === "recording") {
+          recorder.stop();
+        }
       }
     };
   }, []);
@@ -205,7 +225,7 @@ export function NewTranscription() {
         output_format: outputFormat,
         language: language === "auto" ? undefined : language,
         file: recordedBlob,
-        fileName: "recording.webm",
+        fileName: recordingFileName(recordedBlob.type),
       });
     }
   }
@@ -239,14 +259,20 @@ export function NewTranscription() {
               tabIndex={0}
               onClick={() => fileInputRef.current?.click()}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ")
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
                   fileInputRef.current?.click();
+                }
               }}
               onDragOver={(e) => {
                 e.preventDefault();
                 setDragOver(true);
               }}
-              onDragLeave={() => setDragOver(false)}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDragOver(false);
+                }
+              }}
               onDrop={(e) => {
                 e.preventDefault();
                 setDragOver(false);
@@ -291,6 +317,9 @@ export function NewTranscription() {
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && canSubmit) handleSubmit();
+              }}
               placeholder="https://... (any yt-dlp supported URL)"
             />
           </TabsContent>
@@ -424,7 +453,7 @@ export function NewTranscription() {
             </p>
           )}
           {selectedModelInfo?.output_formats.length === 1 && (
-            <p className="text-xs text-muted-foreground">This model exports text only. Choose Whisper or Parakeet for timed subtitles.</p>
+            <p className="text-xs text-muted-foreground">This model exports text only. Choose Whisper, Qwen (with aligner), or Parakeet for timed subtitles.</p>
           )}
         </div>
 

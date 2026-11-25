@@ -6,6 +6,8 @@ import wave
 
 import numpy as np
 
+SAMPLE_RATE = 16000
+
 
 @contextmanager
 def decoded_audio(path, check_cancel):
@@ -15,7 +17,7 @@ def decoded_audio(path, check_cancel):
         with tempfile.TemporaryFile() as errors:
             process = subprocess.Popen(
                 ["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", path,
-                 "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav_path],
+                 "-vn", "-ac", "1", "-ar", str(SAMPLE_RATE), "-c:a", "pcm_s16le", wav_path],
                 stdout=subprocess.DEVNULL, stderr=errors,
             )
             try:

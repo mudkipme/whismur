@@ -18,6 +18,7 @@ av==16.1.0
 
 # Model download management.
 huggingface-hub==1.19.0
+packaging>=24.0
 
 # URL ingestion.
 # NOT pinned on purpose: YouTube (and others) routinely break older yt-dlp
