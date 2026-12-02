@@ -94,8 +94,12 @@ def _detect(wav_path, segmentation_path, embedding_path):
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=segmentation_path),
+            provider="cuda",
         ),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=embedding_path),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+            model=embedding_path,
+            provider="cuda",
+        ),
         clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.5),
     )
     if not config.validate():

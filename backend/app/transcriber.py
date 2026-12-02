@@ -152,6 +152,11 @@ class Transcriber:
                 raise RuntimeError(f"Download '{aligner}' from Models for Qwen subtitles or speaker labels.")
         speakers = None
         if speaker_labels:
+            if not gpu_available():
+                raise NoGpuError(
+                    "No CUDA device available. Whismur requires an NVIDIA GPU."
+                )
+            self._free()
             from .speaker_labels import detect_speakers
 
             speakers = detect_speakers(audio_path, speaker_model_files(), check_cancel)

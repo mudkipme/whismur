@@ -64,7 +64,7 @@ def is_downloaded(name: str) -> bool:
 
 def speaker_model_files() -> tuple[Path, Path]:
     if not runtime_available(CATALOG[SPEAKER_SEGMENTATION]):
-        raise RuntimeError("Install sherpa-onnx from backend/requirements.txt to enable speaker labels.")
+        raise RuntimeError("Install the CUDA sherpa-onnx wheel from backend/requirements.txt to enable speaker labels.")
     segmentation = model_path(SPEAKER_SEGMENTATION)
     embedding = model_path(SPEAKER_EMBEDDING)
     if segmentation is None or embedding is None:

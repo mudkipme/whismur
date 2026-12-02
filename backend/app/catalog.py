@@ -70,13 +70,13 @@ CATALOG = {
     SPEAKER_SEGMENTATION: ModelSpec(
         SPEAKER_SEGMENTATION, "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "sherpa-onnx",
         "Detects speaker turns for labeled exports. Download with 3dspeaker-eres2net.",
-        language_hint=False, timestamps=False, vram="Runs on CPU", role="diarization",
+        language_hint=False, timestamps=False, vram="Runs on GPU before the ASR model loads", role="diarization",
         onnx_file="model.onnx",
     ),
     SPEAKER_EMBEDDING: ModelSpec(
         SPEAKER_EMBEDDING, "csukuangfj/speaker-embedding-models", "sherpa-onnx",
         "Matches voices across turns. Download with pyannote-segmentation-3.0.",
-        language_hint=False, timestamps=False, license="Apache-2.0", vram="Runs on CPU", role="diarization",
+        language_hint=False, timestamps=False, license="Apache-2.0", vram="Runs on GPU before the ASR model loads", role="diarization",
         onnx_file="3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
     ),
 }
@@ -92,7 +92,10 @@ def runtime_available(spec: ModelSpec) -> bool:
     if spec.engine == "faster-whisper":
         return True
     if spec.engine == "sherpa-onnx":
-        return find_spec("sherpa_onnx") is not None
+        try:
+            return find_spec("sherpa_onnx") is not None and "+cuda" in version("sherpa-onnx")
+        except PackageNotFoundError:
+            return False
     packages = ("torch", "transformers", "librosa")
     if spec.engine == "granite":
         packages += ("torchaudio",)

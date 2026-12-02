@@ -61,7 +61,7 @@ cd backend
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 # Optional: Qwen3-ASR, Parakeet and Granite (included by default in Docker)
-pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu126
+pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements-transformers.txt
 WHISMUR_DATA_DIR=./data uvicorn app.main:app --reload --port 8000
 ```
@@ -126,7 +126,7 @@ then check **Add speaker labels** when creating a task. API clients can send
 `-F speaker_labels=true`. Qwen also needs **qwen3-forced-aligner-0.6b** for
 labeled TXT, with the same alignment languages as SRT/VTT.
 
-Speaker detection runs locally on the CPU. Labels such as `Speaker 1` are
+Speaker detection runs on the GPU before the ASR model loads. Labels such as `Speaker 1` are
 assigned in order of first appearance in the transcript and are specific to
 each recording. Speech the model cannot match to a voice is labeled
 `Unknown speaker`. The speaker detection pass processes the whole recording at
@@ -137,7 +137,7 @@ once, so long recordings require more system memory.
 Docker installs the Transformers runtime by default. For a smaller Whisper-only
 image, build with `docker build --build-arg INSTALL_TRANSFORMERS=0 -t whismur .`.
 Local development uses Python 3.10+; Python 3.12 is used in the container.
-Use an NVIDIA driver compatible with CUDA 12.6. Confirm `nvidia-smi` works on the
+Use an NVIDIA driver compatible with CUDA 12.8. Confirm `nvidia-smi` works on the
 host and GPU passthrough works in Docker before transcribing.
 
 Download weights explicitly from **Models**. Transcription uses complete local

@@ -128,7 +128,7 @@ function ModelRow({
         </a>
         {!model.runtime_available && (
           <p className="text-sm text-muted-foreground">
-            {model.role === "diarization" ? "Requires sherpa-onnx from the backend requirements." : "Requires the optional Transformers runtime. See the README setup instructions."}
+            {model.role === "diarization" ? "Requires the CUDA sherpa-onnx wheel from the backend requirements." : "Requires the optional Transformers runtime. See the README setup instructions."}
           </p>
         )}
         {model.download_error && <p role="alert" className="text-sm text-destructive">{model.download_error}</p>}

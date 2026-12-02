@@ -43,6 +43,7 @@ def test_task_exports_speaker_changes(task_database, monkeypatch, output_format)
 
     monkeypatch.setattr(model_manager, "is_downloaded", lambda name: True)
     monkeypatch.setattr(model_manager, "speaker_model_files", lambda: ())
+    monkeypatch.setattr(transcriber_module, "gpu_available", lambda: True)
     monkeypatch.setattr(transcriber_module, "speaker_model_files", lambda: ())
     monkeypatch.setattr(worker, "enqueue", Mock())
     monkeypatch.setattr(speaker_module, "detect_speakers", lambda *_: SpeakerLabels([

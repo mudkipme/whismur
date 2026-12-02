@@ -15,8 +15,8 @@ RUN npm run build   # -> /frontend/dist
 # ---------------------------------------------------------------------------
 # Stage 2 — CUDA runtime with Python, ffmpeg, faster-whisper
 # ---------------------------------------------------------------------------
-# CUDA 12.6 + cuDNN 9 supports both CTranslate2 and the pinned PyTorch wheel.
-FROM nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04 AS runtime
+# CUDA 12.8 + cuDNN 9 supports CTranslate2, PyTorch, and the sherpa-onnx CUDA wheel.
+FROM nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04 AS runtime
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
@@ -36,15 +36,17 @@ RUN python3 -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # Python dependencies first for better layer caching.
+# Upgrade pip first so Ubuntu 24.04's bundled pip 24.0 accepts Metadata-Version 2.4 wheels (e.g. sherpa-onnx CUDA).
 COPY backend/requirements.txt ./requirements.txt
-RUN python3 -m pip install --no-cache-dir -r requirements.txt
+RUN python3 -m pip install --no-cache-dir --upgrade pip && \
+    python3 -m pip install --no-cache-dir -r requirements.txt
 
 # Set to 0 for a smaller Whisper-only image. Weights are always downloaded
 # explicitly through Models, never baked into the container.
 ARG INSTALL_TRANSFORMERS=1
 COPY backend/requirements-transformers.txt ./requirements-transformers.txt
 RUN if [ "$INSTALL_TRANSFORMERS" = "1" ]; then \
-      python3 -m pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu126 && \
+      python3 -m pip install --no-cache-dir torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu128 && \
       python3 -m pip install --no-cache-dir -r requirements-transformers.txt; \
     fi
 

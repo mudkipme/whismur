@@ -11,13 +11,14 @@ sqlmodel==0.0.38
 
 # Transcription (GPU / CUDA via CTranslate2).
 # faster-whisper 1.2.1 pulls ctranslate2 4.8.x, which targets CUDA 12 + cuDNN 9
-# — matched by the CUDA 12.6 + cuDNN 9 base image in the Dockerfile.
+# — matched by the CUDA 12.8 + cuDNN 9 base image in the Dockerfile.
 faster-whisper==1.2.1
 # Newer PyAV releases remove metadata_errors used by faster-whisper 1.2.1.
 av==16.1.0
 
-# Local CPU speaker diarization.
-sherpa-onnx==2.0.3
+# Local GPU speaker diarization (CUDA 12 + cuDNN 9).
+--find-links https://k2-fsa.github.io/sherpa/onnx/cuda.html
+sherpa-onnx==2.0.3+cuda12.cudnn9.onnxruntime1.28.2
 
 # Model download management.
 huggingface-hub==1.19.0
