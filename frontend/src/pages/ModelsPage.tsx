@@ -90,7 +90,7 @@ function ModelRow({
       ? `Also removes shared weights for: ${sharedAliases.join(", ")}.`
       : null,
     dependentModels.length > 0
-      ? `SRT/VTT exports for ${dependentModels.join(", ")} will be unavailable until re-downloaded.`
+      ? `Subtitles and speaker labels for ${dependentModels.join(", ")} will be unavailable until re-downloaded.`
       : null,
   ]
     .filter(Boolean)
@@ -107,24 +107,28 @@ function ModelRow({
           {model.recommended && <Badge>Recommended</Badge>}
           {model.is_default && <Badge variant="outline">Default</Badge>}
           {model.downloaded && <Badge variant="secondary">Downloaded</Badge>}
-          <Badge variant="outline">{model.role === "alignment" ? "Subtitle alignment" : model.output_formats.join(" / ").toUpperCase()}</Badge>
+          <Badge variant="outline">
+            {model.role === "alignment" ? "Word alignment" : model.role === "diarization" ? "Speaker detection" : model.output_formats.join(" / ").toUpperCase()}
+          </Badge>
           <Badge variant="outline">{model.license}</Badge>
         </div>
         <p className="text-sm text-muted-foreground">{model.vram_estimate}</p>
         {model.alignment_model && (
           <p className="text-sm text-muted-foreground">
-            SRT/VTT requires {model.alignment_model}: {model.alignment_downloaded ? "ready" : "download below"}. TXT works without it.
+            Subtitles and speaker labels require {model.alignment_model}: {model.alignment_downloaded ? "ready" : "download below"}.
           </p>
         )}
-        <p className="text-xs text-muted-foreground">
-          {model.languages.length ? model.languages.join(", ") : "Multilingual, including English and Mandarin"}
-        </p>
+        {model.role !== "diarization" && (
+          <p className="text-xs text-muted-foreground">
+            {model.languages.length ? model.languages.join(", ") : "Multilingual, including English and Mandarin"}
+          </p>
+        )}
         <a href={model.model_url} target="_blank" rel="noreferrer" className="text-sm underline">
           Model card and license
         </a>
         {!model.runtime_available && (
           <p className="text-sm text-muted-foreground">
-            Requires the optional Transformers runtime. See the README setup instructions.
+            {model.role === "diarization" ? "Requires sherpa-onnx from the backend requirements." : "Requires the optional Transformers runtime. See the README setup instructions."}
           </p>
         )}
         {model.download_error && <p role="alert" className="text-sm text-destructive">{model.download_error}</p>}

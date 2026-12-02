@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException
 from sqlmodel import select
 
 from .. import model_manager
-from ..catalog import CATALOG, runtime_available
+from ..catalog import CATALOG, SPEAKER_MODELS, runtime_available
 from ..events import broker
 from ..db import session_scope
 from ..models import Task
@@ -28,9 +28,10 @@ def download_model(name: str) -> MessageResponse:
     if spec is None:
         raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
     if not runtime_available(spec):
+        requirements = "requirements.txt" if spec.role == "diarization" else "requirements-transformers.txt"
         raise HTTPException(
             status_code=400,
-            detail="Install backend/requirements-transformers.txt and restart to use this model.",
+            detail=f"Install backend/{requirements} and restart to use this model.",
         )
     if model_manager.is_downloaded(name):
         return MessageResponse(message=f"Model '{name}' is already downloaded")
@@ -49,9 +50,14 @@ def delete_model(name: str) -> MessageResponse:
         raise HTTPException(status_code=409, detail="Model is currently downloading")
     aliases = [n for n, repo in model_manager.MODEL_REPOS.items() if repo == model_manager.MODEL_REPOS[name]]
     dependents = [n for n, spec in CATALOG.items() if spec.alignment_model in aliases]
+    in_use = Task.model.in_(aliases) | (
+        Task.model.in_(dependents) & ((Task.output_format != OutputFormat.TXT) | Task.speaker_labels)
+    )
+    if name in SPEAKER_MODELS:
+        in_use = in_use | Task.speaker_labels
     with session_scope() as session:
         active = session.exec(select(Task).where(
-            Task.model.in_(aliases) | (Task.model.in_(dependents) & (Task.output_format != OutputFormat.TXT)),
+            in_use,
             Task.status.in_([TaskStatus.QUEUED, TaskStatus.DOWNLOADING, TaskStatus.RUNNING]),
         )).first()
         if active:

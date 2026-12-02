@@ -26,6 +26,7 @@ class Task(SQLModel, table=True):
 
     model: str
     output_format: OutputFormat
+    speaker_labels: bool = Field(default=False)
     forced_language: str | None = None
     """If set, skip auto-detection and force this language code."""
 

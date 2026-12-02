@@ -68,6 +68,7 @@ export function NewTranscription() {
   const [model, setModel] = useState<string>("");
   const [language, setLanguage] = useState("auto");
   const [outputFormat, setOutputFormat] = useState<OutputFormat>("srt");
+  const [speakerLabelsEnabled, setSpeakerLabelsEnabled] = useState(false);
 
   // Upload
   const [file, setFile] = useState<File | null>(null);
@@ -100,7 +101,14 @@ export function NewTranscription() {
   const needsDownload = Boolean(model) && (!selectedModelInfo?.downloaded || !selectedModelInfo.runtime_available);
   const availableFormats = OUTPUT_FORMATS.filter((format) => selectedModelInfo?.output_formats.includes(format) ?? true);
   const supportsHint = selectedModelInfo?.supports_language_hint ?? true;
-  const needsAligner = outputFormat !== "txt" && selectedModelInfo?.alignment_model && !selectedModelInfo.alignment_downloaded;
+  const supportsSpeakerLabels = selectedModelInfo?.output_formats.includes("srt");
+  const speakerLabels = Boolean(supportsSpeakerLabels && speakerLabelsEnabled);
+  const needsAlignment = (outputFormat !== "txt" || speakerLabels) && selectedModelInfo?.alignment_model;
+  const needsAligner = needsAlignment && !selectedModelInfo.alignment_downloaded;
+  const speakerModels = models.filter((m) => m.role === "diarization");
+  const needsSpeakerModels = speakerLabels && (
+    speakerModels.length === 0 || speakerModels.some((m) => !m.downloaded || !m.runtime_available)
+  );
 
   useEffect(() => {
     if (selectedModelInfo && !selectedModelInfo.output_formats.includes(outputFormat)) {
@@ -193,7 +201,7 @@ export function NewTranscription() {
 
   // --- Submit -------------------------------------------------------------
   const canSubmit = (() => {
-    if (!model || needsDownload || needsAligner || mutation.isPending) return false;
+    if (!model || needsDownload || needsAligner || needsSpeakerModels || mutation.isPending) return false;
     if (tab === "upload") return Boolean(file);
     if (tab === "url") return url.trim().length > 0;
     if (tab === "microphone") return Boolean(recordedBlob);
@@ -201,29 +209,29 @@ export function NewTranscription() {
   })();
 
   function handleSubmit() {
+    const options = {
+      model,
+      output_format: outputFormat,
+      speaker_labels: speakerLabels,
+      language: language === "auto" ? undefined : language,
+    };
     if (tab === "upload" && file) {
       mutation.mutate({
+        ...options,
         source_type: "upload",
-        model,
-        output_format: outputFormat,
-        language: language === "auto" ? undefined : language,
         file,
         fileName: file.name,
       });
     } else if (tab === "url") {
       mutation.mutate({
+        ...options,
         source_type: "url",
-        model,
-        output_format: outputFormat,
-        language: language === "auto" ? undefined : language,
         url: url.trim(),
       });
     } else if (tab === "microphone" && recordedBlob) {
       mutation.mutate({
+        ...options,
         source_type: "microphone",
-        model,
-        output_format: outputFormat,
-        language: language === "auto" ? undefined : language,
         file: recordedBlob,
         fileName: recordingFileName(recordedBlob.type),
       });
@@ -424,8 +432,8 @@ export function NewTranscription() {
             </Select>
             {needsAligner && (
               <p className="text-xs text-muted-foreground">
-                For Qwen subtitles, download {selectedModelInfo?.alignment_model} from{" "}
-                <Link to="/models" className="underline">Models</Link>, or choose TXT.
+                Download {selectedModelInfo?.alignment_model} from{" "}
+                <Link to="/models" className="underline">Models</Link> for {speakerLabels ? "speaker labels" : "subtitles"}.
               </p>
             )}
           </div>
@@ -447,15 +455,34 @@ export function NewTranscription() {
             </SelectContent>
           </Select>
           {selectedModelInfo && <p className="text-xs text-muted-foreground">{selectedModelInfo.description}</p>}
-          {selectedModelInfo?.alignment_model && outputFormat !== "txt" && (
+          {needsAlignment && (
             <p className="text-xs text-muted-foreground">
-              Subtitles include a second pass to align words with the audio. Supported languages: {selectedModelInfo.timestamp_languages.join(", ")}.
+              Alignment uses a second pass. Supported languages: {selectedModelInfo?.timestamp_languages.join(", ")}.
             </p>
           )}
           {selectedModelInfo?.output_formats.length === 1 && (
             <p className="text-xs text-muted-foreground">This model exports text only. Choose Whisper, Qwen (with aligner), or Parakeet for timed subtitles.</p>
           )}
         </div>
+
+        {supportsSpeakerLabels && (
+          <div className="flex flex-col gap-2">
+            <Label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                className="size-4 accent-primary"
+                checked={speakerLabelsEnabled}
+                onChange={(event) => setSpeakerLabelsEnabled(event.target.checked)}
+              />
+              Add speaker labels
+            </Label>
+            {needsSpeakerModels && (
+              <p className="text-xs text-muted-foreground">
+                Download the speaker detection models in <Link to="/models" className="underline">Models</Link>.
+              </p>
+            )}
+          </div>
+        )}
 
         <Button
           className="w-full"

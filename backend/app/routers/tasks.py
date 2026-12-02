@@ -63,13 +63,14 @@ def create_task(
     language: Optional[str] = Form(None),
     file: Optional[UploadFile] = File(None),
     url: Optional[str] = Form(None),
+    speaker_labels: bool = Form(False),
 ) -> TaskCreateResponse:
     model = model or settings.default_model
     if model not in CATALOG:
         raise HTTPException(status_code=400, detail=f"Unknown model '{model}'")
     language = _normalize_language(language)
     try:
-        validate_options(model, output_format.value, language)
+        validate_options(model, output_format.value, language, speaker_labels)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
     if not runtime_available(CATALOG[model]):
@@ -80,8 +81,13 @@ def create_task(
             detail=f"Model '{model}' is not downloaded. Download it first.",
         )
     aligner = CATALOG[model].alignment_model
-    if output_format != OutputFormat.TXT and aligner and not model_manager.is_downloaded(aligner):
-        raise HTTPException(status_code=400, detail=f"Download '{aligner}' from Models to enable Qwen SRT/VTT, or choose TXT.")
+    if (output_format != OutputFormat.TXT or speaker_labels) and aligner and not model_manager.is_downloaded(aligner):
+        raise HTTPException(status_code=400, detail=f"Download '{aligner}' from Models for Qwen subtitles or speaker labels.")
+    if speaker_labels:
+        try:
+            model_manager.speaker_model_files()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     task_id = uuid4().hex
     audio_path: Optional[str] = None
@@ -117,6 +123,7 @@ def create_task(
         source_url=source_url,
         model=model,
         output_format=output_format,
+        speaker_labels=speaker_labels,
         forced_language=language,
     )
     with session_scope() as s:

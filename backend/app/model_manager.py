@@ -11,7 +11,7 @@ from pathlib import Path
 from huggingface_hub import snapshot_download
 from huggingface_hub.utils import tqdm as hf_tqdm
 
-from .catalog import CATALOG, runtime_available
+from .catalog import CATALOG, SPEAKER_EMBEDDING, SPEAKER_SEGMENTATION, runtime_available
 from .config import settings
 from .events import broker
 from .schemas import ModelInfo
@@ -60,6 +60,16 @@ def model_path(name: str) -> Path | None:
 
 def is_downloaded(name: str) -> bool:
     return model_path(name) is not None
+
+
+def speaker_model_files() -> tuple[Path, Path]:
+    if not runtime_available(CATALOG[SPEAKER_SEGMENTATION]):
+        raise RuntimeError("Install sherpa-onnx from backend/requirements.txt to enable speaker labels.")
+    segmentation = model_path(SPEAKER_SEGMENTATION)
+    embedding = model_path(SPEAKER_EMBEDDING)
+    if segmentation is None or embedding is None:
+        raise RuntimeError(f"Download {SPEAKER_SEGMENTATION} and {SPEAKER_EMBEDDING} from Models to enable speaker labels.")
+    return segmentation / CATALOG[SPEAKER_SEGMENTATION].onnx_file, embedding / CATALOG[SPEAKER_EMBEDDING].onnx_file
 
 
 def _dir_size(path: Path) -> int:
@@ -174,7 +184,9 @@ def _run_download(name: str) -> None:
         # Avoid duplicate .nemo/GGUF/PyTorch weights in repositories which offer
         # multiple runtimes. Never download or execute remote Python code.
         patterns = ["*.json", "*.txt", "*.model", "*.jinja", "*.safetensors", "README.md", "LICENSE*", "NOTICE*"]
-        if spec.engine == "faster-whisper":
+        if spec.onnx_file:
+            patterns = [spec.onnx_file, "README.md", "LICENSE*", "NOTICE*"]
+        elif spec.engine == "faster-whisper":
             patterns += ["model.bin", "vocabulary.*"]
         snapshot = Path(snapshot_download(
             repo_id=spec.repo,
@@ -183,7 +195,10 @@ def _run_download(name: str) -> None:
             tqdm_class=_make_progress_class(name),
         ))
         files = [str(p.relative_to(snapshot)) for p in snapshot.rglob("*") if p.is_file()]
-        if "config.json" not in files or not any(f == "model.bin" or f.endswith(".safetensors") for f in files):
+        if spec.onnx_file:
+            if spec.onnx_file not in files:
+                raise RuntimeError(f"Downloaded snapshot is missing {spec.onnx_file}")
+        elif "config.json" not in files or not any(f == "model.bin" or f.endswith(".safetensors") for f in files):
             raise RuntimeError("Downloaded snapshot is missing model weights or configuration")
         aliases = [n for n in CATALOG if MODEL_REPOS[n] == spec.repo]
         payload = json.dumps({"revision": snapshot.name, "files": files})

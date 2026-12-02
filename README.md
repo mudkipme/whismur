@@ -11,6 +11,7 @@ Qwen SRT/VTT exports use the shared **Qwen3 Forced Aligner 0.6B** download.
   **URL supported by yt-dlp**, or a **microphone** recording.
 - 🌍 **Automatic language detection** (or force a language).
 - 📝 **TXT** for all models; **SRT/VTT** for Whisper, Parakeet, and Qwen (with its forced aligner).
+- 🗣️ **Speaker labels** in TXT, SRT, and VTT for Whisper, Parakeet, and Qwen with its forced aligner.
 - 📦 **Manage model downloads** (tiny → large-v3 and more) from the UI or API.
 - 📊 **Live progress** over Server-Sent Events; list running/completed tasks.
 - ⏹️ **Cancel** running tasks and **download** results.
@@ -117,6 +118,19 @@ curl -F source_type=url -F model=large-v3 -F output_format=vtt \
 ```
 
 Language is auto-detected by default; pass `-F language=en` to force one.
+
+### Speaker labels
+
+Download **pyannote-segmentation-3.0** and **3dspeaker-eres2net** from **Models**,
+then check **Add speaker labels** when creating a task. API clients can send
+`-F speaker_labels=true`. Qwen also needs **qwen3-forced-aligner-0.6b** for
+labeled TXT, with the same alignment languages as SRT/VTT.
+
+Speaker detection runs locally on the CPU. Labels such as `Speaker 1` are
+assigned in order of first appearance in the transcript and are specific to
+each recording. Speech the model cannot match to a voice is labeled
+`Unknown speaker`. The speaker detection pass processes the whole recording at
+once, so long recordings require more system memory.
 
 ## New model setup and behavior
 

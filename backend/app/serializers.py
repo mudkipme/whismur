@@ -21,6 +21,7 @@ def task_to_out(task: Task) -> TaskOut:
         source_name=task.source_name,
         model=task.model,
         output_format=task.output_format,
+        speaker_labels=task.speaker_labels,
         language=task.language,
         language_probability=task.language_probability,
         progress=task.progress,

@@ -17,7 +17,7 @@ from faster_whisper import WhisperModel
 
 from .config import settings
 from .catalog import CATALOG, validate_options
-from .model_manager import model_path
+from .model_manager import model_path, speaker_model_files
 from .subtitles import Segment
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,7 @@ class Transcriber:
         *,
         language: Optional[str] = None,
         output_format: str = "txt",
+        speaker_labels: bool = False,
         on_progress: Optional[Callable[[float], None]] = None,
         should_cancel: Optional[Callable[[], bool]] = None,
     ) -> TranscriptionResult:
@@ -142,19 +143,29 @@ class Transcriber:
                 raise CancelledError()
 
         check_cancel()
-        validate_options(model_name, output_format, language)
+        validate_options(model_name, output_format, language, speaker_labels)
         alignment_path = None
         aligner = CATALOG[model_name].alignment_model
-        if output_format != "txt" and aligner:
+        if (output_format != "txt" or speaker_labels) and aligner:
             alignment_path = model_path(aligner)
             if alignment_path is None:
-                raise RuntimeError(f"Download '{aligner}' from Models to enable Qwen SRT/VTT, or choose TXT.")
+                raise RuntimeError(f"Download '{aligner}' from Models for Qwen subtitles or speaker labels.")
+        speakers = None
+        if speaker_labels:
+            from .speaker_labels import detect_speakers
+
+            speakers = detect_speakers(audio_path, speaker_model_files(), check_cancel)
+            if on_progress is not None:
+                report_progress = on_progress
+                report_progress(0.2)
+                on_progress = lambda ratio: report_progress(0.2 + 0.8 * ratio)
         model = self._load(model_name)
+        speaker_options = {"speaker_at": speakers.speaker_at} if speakers is not None else {}
         if alignment_path is not None:
             try:
                 check_cancel()
                 return TranscriptionResult(*model.transcribe(
-                    audio_path, language, on_progress, check_cancel, alignment_path=alignment_path,
+                    audio_path, language, on_progress, check_cancel, alignment_path=alignment_path, **speaker_options,
                 ))
             finally:
                 # The two-pass backend releases ASR before loading alignment.
@@ -163,21 +174,24 @@ class Transcriber:
                 self._free()
         check_cancel()
         if CATALOG[model_name].engine != "faster-whisper":
-            return TranscriptionResult(*model.transcribe(audio_path, language, on_progress, check_cancel))
+            return TranscriptionResult(*model.transcribe(audio_path, language, on_progress, check_cancel, **speaker_options))
 
         segments_gen, info = model.transcribe(
             audio_path,
             language=language,  # None -> auto-detect
             beam_size=5,
             vad_filter=True,
-            word_timestamps=False,
+            word_timestamps=speaker_labels,
         )
 
         duration = float(info.duration or 0.0)
         results: List[Segment] = []
         for seg in segments_gen:
             check_cancel()
-            results.append(Segment(start=seg.start, end=seg.end, text=seg.text))
+            if speakers is not None:
+                results.extend(speakers.whisper_segments(seg))
+            else:
+                results.append(Segment(start=seg.start, end=seg.end, text=seg.text))
             if on_progress is not None and duration > 0:
                 on_progress(min(seg.end / duration, 1.0))
 

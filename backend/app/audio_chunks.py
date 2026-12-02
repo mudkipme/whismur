@@ -10,7 +10,7 @@ SAMPLE_RATE = 16000
 
 
 @contextmanager
-def decoded_audio(path, check_cancel):
+def decoded_wav(path, check_cancel):
     # Disk-backed PCM avoids holding a multi-hour recording in system RAM.
     with tempfile.TemporaryDirectory(prefix="whismur-audio-") as directory:
         wav_path = f"{directory}/audio.wav"
@@ -31,12 +31,17 @@ def decoded_audio(path, check_cancel):
                     errors.seek(0)
                     raise RuntimeError(f"Audio decoding failed: {errors.read(4096).decode(errors='replace')}")
                 check_cancel()
-                with wave.open(wav_path, "rb") as audio:
-                    yield audio
+                yield wav_path
             finally:
                 if process.poll() is None:
                     process.kill()
                 process.wait()
+
+
+@contextmanager
+def decoded_audio(path, check_cancel):
+    with decoded_wav(path, check_cancel) as wav_path, wave.open(wav_path, "rb") as audio:
+        yield audio
 
 
 def iter_chunks(audio, seconds):

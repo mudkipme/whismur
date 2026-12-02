@@ -16,6 +16,9 @@ faster-whisper==1.2.1
 # Newer PyAV releases remove metadata_errors used by faster-whisper 1.2.1.
 av==16.1.0
 
+# Local CPU speaker diarization.
+sherpa-onnx==2.0.3
+
 # Model download management.
 huggingface-hub==1.19.0
 packaging>=24.0

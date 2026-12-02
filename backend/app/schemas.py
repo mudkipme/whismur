@@ -38,6 +38,7 @@ class TaskOut(BaseModel):
     source_name: str
     model: str
     output_format: OutputFormat
+    speaker_labels: bool = False
     language: Optional[str] = None  # detected (or forced) language code
     language_probability: Optional[float] = None
     progress: float = 0.0  # 0.0 .. 1.0

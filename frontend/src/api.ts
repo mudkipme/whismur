@@ -20,6 +20,7 @@ export interface Task {
   source_name: string;
   model: string;
   output_format: OutputFormat;
+  speaker_labels: boolean;
   language?: string | null;
   language_probability?: number | null;
   progress: number; // 0..1
@@ -49,7 +50,7 @@ export interface ModelInfo {
   recommended: boolean;
   runtime_available: boolean;
   is_default: boolean;
-  role: "transcription" | "alignment";
+  role: "transcription" | "alignment" | "diarization";
   alignment_model: string | null;
   alignment_downloaded: boolean;
   timestamp_languages: string[];
@@ -65,6 +66,7 @@ export interface CreateTaskInput {
   source_type: SourceType;
   model: string;
   output_format: OutputFormat;
+  speaker_labels?: boolean;
   language?: string;
   file?: Blob;
   fileName?: string;
@@ -119,6 +121,7 @@ export function createTask(
   form.append("source_type", input.source_type);
   form.append("model", input.model);
   form.append("output_format", input.output_format);
+  if (input.speaker_labels) form.append("speaker_labels", "true");
   if (input.language) form.append("language", input.language);
   if (input.file) {
     form.append("file", input.file, input.fileName ?? "audio");

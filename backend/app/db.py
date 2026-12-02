@@ -4,7 +4,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
-from sqlalchemy import event
+from sqlalchemy import event, inspect
 from sqlmodel import Session, SQLModel, create_engine
 
 from .config import settings
@@ -33,6 +33,10 @@ def init_db() -> None:
     from . import models  # noqa: F401
 
     SQLModel.metadata.create_all(engine)
+    with engine.begin() as connection:
+        columns = inspect(connection).get_columns("task")
+        if not any(column["name"] == "speaker_labels" for column in columns):
+            connection.exec_driver_sql("ALTER TABLE task ADD COLUMN speaker_labels BOOLEAN NOT NULL DEFAULT 0")
 
 
 @contextmanager

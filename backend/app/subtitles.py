@@ -12,6 +12,12 @@ class Segment:
     start: float
     end: float
     text: str
+    speaker: str | None = None
+
+
+def _cue_text(segment: Segment) -> str:
+    text = segment.text.strip()
+    return f"{segment.speaker}: {text}" if segment.speaker else text
 
 
 def _format_timestamp(seconds: float, *, decimal: str) -> str:
@@ -26,7 +32,7 @@ def _format_timestamp(seconds: float, *, decimal: str) -> str:
 
 
 def to_txt(segments: List[Segment]) -> str:
-    return "\n".join(s.text.strip() for s in segments) + "\n"
+    return "\n".join(_cue_text(s) for s in segments) + "\n"
 
 
 def to_srt(segments: List[Segment]) -> str:
@@ -34,7 +40,7 @@ def to_srt(segments: List[Segment]) -> str:
     for i, seg in enumerate(segments, start=1):
         start = _format_timestamp(seg.start, decimal=",")
         end = _format_timestamp(seg.end, decimal=",")
-        lines.append(f"{i}\n{start} --> {end}\n{seg.text.strip()}\n")
+        lines.append(f"{i}\n{start} --> {end}\n{_cue_text(seg)}\n")
     return "\n".join(lines)
 
 
@@ -43,7 +49,7 @@ def to_vtt(segments: List[Segment]) -> str:
     for seg in segments:
         start = _format_timestamp(seg.start, decimal=".")
         end = _format_timestamp(seg.end, decimal=".")
-        lines.append(f"{start} --> {end}\n{seg.text.strip()}\n")
+        lines.append(f"{start} --> {end}\n{_cue_text(seg)}\n")
     return "\n".join(lines)
 
 

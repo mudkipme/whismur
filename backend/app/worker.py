@@ -180,6 +180,7 @@ class Worker:
             audio_path = task.audio_path
             model = task.model
             output_format: OutputFormat = task.output_format
+            speaker_labels = task.speaker_labels
             forced_language = task.forced_language
 
         if self._is_cancelled(task_id):
@@ -233,6 +234,7 @@ class Worker:
                 model,
                 language=forced_language,
                 output_format=output_format.value,
+                speaker_labels=speaker_labels,
                 on_progress=on_progress,
                 should_cancel=lambda: self._is_cancelled(task_id),
             )

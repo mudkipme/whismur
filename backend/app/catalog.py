@@ -22,11 +22,15 @@ class ModelSpec:
     role: str = "transcription"
     alignment_model: str | None = None
     timestamp_languages: tuple[str, ...] = ()
+    onnx_file: str | None = None
 
 
 QWEN_LANGUAGES = tuple("zh en yue ar de fr es pt id it ko ru th vi ja tr hi ms nl sv da fi pl cs fil fa el hu mk ro".split())
 PARAKEET_LANGUAGES = tuple("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro sk sl es sv ru uk".split())
 QWEN_ALIGNER = "qwen3-forced-aligner-0.6b"
+SPEAKER_SEGMENTATION = "pyannote-segmentation-3.0"
+SPEAKER_EMBEDDING = "3dspeaker-eres2net"
+SPEAKER_MODELS = (SPEAKER_SEGMENTATION, SPEAKER_EMBEDDING)
 # Japanese/Korean need additional upstream tokenizers not installed by this app.
 ALIGNMENT_LANGUAGES = tuple("zh en yue fr de it pt ru es".split())
 
@@ -63,6 +67,18 @@ CATALOG = {
         ALIGNMENT_LANGUAGES, language_hint=False, timestamps=False, license="Apache-2.0",
         vram="Runs after the ASR model is unloaded; batch 1, 20 s chunks", role="alignment",
     ),
+    SPEAKER_SEGMENTATION: ModelSpec(
+        SPEAKER_SEGMENTATION, "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0", "sherpa-onnx",
+        "Detects speaker turns for labeled exports. Download with 3dspeaker-eres2net.",
+        language_hint=False, timestamps=False, vram="Runs on CPU", role="diarization",
+        onnx_file="model.onnx",
+    ),
+    SPEAKER_EMBEDDING: ModelSpec(
+        SPEAKER_EMBEDDING, "csukuangfj/speaker-embedding-models", "sherpa-onnx",
+        "Matches voices across turns. Download with pyannote-segmentation-3.0.",
+        language_hint=False, timestamps=False, license="Apache-2.0", vram="Runs on CPU", role="diarization",
+        onnx_file="3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+    ),
 }
 for name, repo in _MODELS.items():
     CATALOG[name] = ModelSpec(
@@ -75,6 +91,8 @@ for name, repo in _MODELS.items():
 def runtime_available(spec: ModelSpec) -> bool:
     if spec.engine == "faster-whisper":
         return True
+    if spec.engine == "sherpa-onnx":
+        return find_spec("sherpa_onnx") is not None
     packages = ("torch", "transformers", "librosa")
     if spec.engine == "granite":
         packages += ("torchaudio",)
@@ -84,15 +102,17 @@ def runtime_available(spec: ModelSpec) -> bool:
         return False
 
 
-def validate_options(name: str, output_format: str, language: str | None) -> None:
+def validate_options(name: str, output_format: str, language: str | None, speaker_labels: bool = False) -> None:
     spec = CATALOG[name]
     if spec.role != "transcription":
-        raise ValueError("Select a transcription model. The forced aligner is a shared subtitle dependency.")
+        raise ValueError("Select a transcription model.")
     if output_format != "txt" and not spec.timestamps:
         raise ValueError(f"{name} supports TXT only. Use Whisper, Qwen (with aligner), or Parakeet for SRT/VTT subtitles.")
+    if speaker_labels and not spec.timestamps:
+        raise ValueError("Speaker labels require Whisper, Qwen (with aligner), or Parakeet.")
     if language and not spec.language_hint:
         raise ValueError(f"{name} detects language automatically and cannot accept a language hint.")
     if language and spec.languages and language not in spec.languages:
         raise ValueError(f"Language '{language}' is not supported by {name}.")
-    if output_format != "txt" and spec.timestamp_languages and language and language not in spec.timestamp_languages:
-        raise ValueError(f"Qwen subtitles support {', '.join(spec.timestamp_languages)} in this app. Use TXT for '{language}'.")
+    if (output_format != "txt" or speaker_labels) and spec.timestamp_languages and language and language not in spec.timestamp_languages:
+        raise ValueError(f"Qwen alignment supports {', '.join(spec.timestamp_languages)}. Use TXT with speaker labels off for '{language}'.")

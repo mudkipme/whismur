@@ -8,7 +8,7 @@ from .catalog import ALIGNMENT_LANGUAGES
 from .subtitles import Segment
 
 
-def aligned_segments(transcript, tokens, offset, duration):
+def aligned_segments(transcript, tokens, offset, duration, speaker_at=None):
     """Map cleaned aligner words back to the original text, including CJK spacing.
 
     The upstream processor removes punctuation before alignment. Match its kept
@@ -39,21 +39,26 @@ def aligned_segments(transcript, tokens, offset, duration):
     cues = []
     text = ''
     start = end = 0.0
+    speaker = None
     limit = 42 if any('\u3400' <= char <= '\u9fff' for char in transcript) else 72
 
     def flush():
         if text.strip():
-            cues.append(Segment(offset + start, offset + end, text))
+            cues.append(Segment(offset + start, offset + end, text, speaker))
 
     for part, word_start, word_end in parts:
+        next_speaker = speaker
+        if speaker_at is not None and (word_end > word_start or not text):
+            next_speaker = speaker_at(offset + word_start, offset + word_end)
         if text and end > start and (
-            len(text) + len(part) > limit or word_end - start > 6
+            next_speaker != speaker or len(text) + len(part) > limit or word_end - start > 6
             or word_start - end > 0.8 or text.rstrip().endswith(('.', '!', '?', '。', '！', '？'))
         ):
             flush()
             text = ''
         if not text:
             start = word_start
+            speaker = next_speaker
         text += part
         end = word_end
     flush()
@@ -80,11 +85,11 @@ class QwenAligner:
             str(path), local_files_only=True, trust_remote_code=False, dtype=dtype,
         ).to('cuda').eval()
 
-    def align(self, samples, transcript, language, offset):
+    def align(self, samples, transcript, language, offset, *, speaker_at=None):
         import torch
 
         if language not in ALIGNMENT_LANGUAGES:
-            raise ValueError(f"Qwen subtitles cannot align detected language '{language or 'unknown'}'. Choose TXT or set English / Chinese explicitly.")
+            raise ValueError(f"Qwen cannot align detected language '{language or 'unknown'}'. Choose TXT with speaker labels off or set English / Chinese explicitly.")
         inputs, word_lists = self.processor.prepare_forced_aligner_inputs(
             audio=samples, transcript=transcript, language=language,
         )
@@ -95,7 +100,7 @@ class QwenAligner:
             logits=output.logits, input_ids=inputs['input_ids'], word_lists=word_lists,
             timestamp_token_id=self.model.config.timestamp_token_id,
         )[0]
-        return aligned_segments(transcript, tokens, offset, len(samples) / SAMPLE_RATE)
+        return aligned_segments(transcript, tokens, offset, len(samples) / SAMPLE_RATE, speaker_at)
 
     def release(self):
         import torch
