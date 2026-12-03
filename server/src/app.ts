@@ -7,6 +7,12 @@ import { openDatabase, TaskStore } from "./db";
 import { EngineClient } from "./engine";
 import { EventHub } from "./events";
 import { Pipeline } from "./pipeline";
+import { SqliteCredentialStore } from "./ai/credentials";
+import { LoginManager } from "./ai/logins";
+import { AiProviders } from "./ai/providers";
+import { SummaryService } from "./ai/summaries";
+import { TemplateStore } from "./ai/templates";
+import { aiRoutes, summaryRoutes } from "./routes/ai";
 import { taskRoutes } from "./routes/tasks";
 
 export interface AppOptions {
@@ -21,11 +27,15 @@ export interface Services {
   pipeline: Pipeline;
   hub: EventHub;
   mediaDir: string;
+  providers: AiProviders;
+  logins: LoginManager;
+  templates: TemplateStore;
+  summaries: SummaryService;
 }
 
 const SSE_PING_MS = 15_000;
 
-export function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
+export async function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
   const mediaDir = join(dataDir, "media");
   mkdirSync(mediaDir, { recursive: true });
   const db = openDatabase(join(dataDir, "whismur.db"));
@@ -35,7 +45,11 @@ export function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
   const engine = new EngineClient(engineUrl);
   const pipeline = new Pipeline(store, engine, hub, mediaDir);
   const stopWatching = engine.watchModels(() => hub.publish({ event: "models", data: {} }));
-  const services: Services = { store, engine, pipeline, hub, mediaDir };
+  const providers = new AiProviders(db, new SqliteCredentialStore(db));
+  const logins = new LoginManager(db, providers, hub);
+  const templates = new TemplateStore(db);
+  const summaries = await SummaryService.open({ db, store, templates, providers, hub, dataDir });
+  const services: Services = { store, engine, pipeline, hub, mediaDir, providers, logins, templates, summaries };
 
   const app = new Hono();
 
@@ -57,6 +71,8 @@ export function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
   app.delete("/api/models/:name", (c) => engine.proxy(`/models/${encodeURIComponent(c.req.param("name"))}`, "DELETE"));
 
   app.route("/api/tasks", taskRoutes(services));
+  app.route("/api/ai", aiRoutes(services));
+  app.route("/api", summaryRoutes(services));
 
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {
@@ -106,8 +122,10 @@ export function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
   return {
     app,
     services,
-    close() {
+    async close() {
       stopWatching();
+      logins.close();
+      await summaries.close();
       db.close();
     },
   };

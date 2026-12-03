@@ -73,7 +73,7 @@ const engine = Bun.serve({
 
 const fixtures = mkdtempSync(join(tmpdir(), "whismur-fixtures-"));
 let dataDir: string;
-let instance: ReturnType<typeof createApp>;
+let instance: Awaited<ReturnType<typeof createApp>>;
 
 async function ffmpeg(...args: string[]) {
   const proc = Bun.spawn(["ffmpeg", "-v", "error", "-y", ...args], { stdout: "ignore", stderr: "inherit" });
@@ -89,17 +89,17 @@ beforeAll(async () => {
   );
 });
 
-beforeEach(() => {
-  instance?.close();
+beforeEach(async () => {
+  await instance?.close();
   mode = "complete";
   submitted.length = 0;
   cancelled.length = 0;
   dataDir = mkdtempSync(join(tmpdir(), "whismur-data-"));
-  instance = createApp({ dataDir, engineUrl: engine.url.origin });
+  instance = await createApp({ dataDir, engineUrl: engine.url.origin });
 });
 
-afterAll(() => {
-  instance?.close();
+afterAll(async () => {
+  await instance?.close();
   engine.stop(true);
   rmSync(fixtures, { recursive: true, force: true });
 });
@@ -209,8 +209,8 @@ test("files without audio fail clearly", async () => {
 });
 
 test("an unreachable engine is reported as unavailable", async () => {
-  instance.close();
-  instance = createApp({ dataDir, engineUrl: "http://127.0.0.1:9" });
+  await instance.close();
+  instance = await createApp({ dataDir, engineUrl: "http://127.0.0.1:9" });
   const response = await request("/api/tasks", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -220,8 +220,8 @@ test("an unreachable engine is reported as unavailable", async () => {
   expect(((await response.json()) as { detail: string }).detail).toBe("Transcription engine is unavailable");
 });
 
-test("restarts fail tasks that were in progress", () => {
-  instance.close();
+test("restarts fail tasks that were in progress", async () => {
+  await instance.close();
   const store = new TaskStore(openDatabase(join(dataDir, "whismur.db")));
   store.insert({
     id: "abc",
@@ -233,6 +233,6 @@ test("restarts fail tasks that were in progress", () => {
     language_hint: null,
     speaker_labels: false,
   });
-  instance = createApp({ dataDir, engineUrl: engine.url.origin });
+  instance = await createApp({ dataDir, engineUrl: engine.url.origin });
   expect(instance.services.store.get("abc")).toMatchObject({ status: "failed", error: "Interrupted by server restart" });
 });

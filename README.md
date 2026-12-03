@@ -14,6 +14,11 @@ Qwen's precise timestamps use the shared **Qwen3 Forced Aligner 0.6B** download.
 - 📝 Download any transcription as **TXT, SRT or VTT**; no format choice up front.
 - 🔊 The **audio is stored** with each transcription and can be downloaded. Video
   sources keep only their audio track.
+- ✨ **AI summaries** with built-in templates (summary, meeting minutes, lecture
+  notes, interview, action items, brief) or your own. Works with every
+  provider [pi](https://github.com/earendil-works/pi) supports, through an API
+  key or a subscription sign-in, and with local OpenAI-compatible servers.
+  Timestamps in a summary jump to that moment in the audio.
 - 🌍 **Automatic language detection** (or force a language).
 - 🗣️ **Speaker labels** for Whisper, Parakeet, and Qwen with its forced aligner.
 - 📦 **Manage model downloads** (tiny → large-v3 and more) from the UI or API.
@@ -27,6 +32,7 @@ frontend/   React + Vite + TypeScript + Tailwind + shadcn/ui
 server/     Bun + Hono + bun:sqlite — the public API (port 8000)
               ├─ tasks, transcripts, stored audio, exports, SSE
               ├─ yt-dlp for URLs, ffmpeg to keep only the audio of videos
+              ├─ AI summaries on pi-durable + pi-ai (agent.db)
               └─ serves the built frontend
 shared/     TypeScript API types used by server/ and frontend/
 engine/     Python (FastAPI) — internal GPU service (127.0.0.1:8001)
@@ -53,7 +59,7 @@ Then open <http://localhost:8000>. First, visit **Models** and download a model
 (e.g. `large-v3-turbo` or `qwen3-asr-0.6b`), then start a transcription on the
 **Tasks** page. Finished work appears under **Transcriptions**.
 
-State (SQLite db, stored audio, downloaded models) is persisted in the
+State (SQLite databases, stored audio, downloaded models) is persisted in the
 `whismur-data` Docker volume mounted at `/data`.
 
 To run without compose:
@@ -128,7 +134,14 @@ Served by the Bun server. Errors are JSON `{"detail": "..."}`.
 | GET    | `/api/tasks/{id}/transcript`      | Timed segments `[{start, end, text, speaker}]` |
 | GET    | `/api/tasks/{id}/export/{format}` | Download as `txt`, `srt` or `vtt`         |
 | GET    | `/api/tasks/{id}/audio`           | Stream the audio (Range supported); `?download` to save it |
-| GET    | `/api/events`                     | SSE stream of live task/model updates     |
+| GET    | `/api/tasks/{id}/summaries`       | List a transcription's AI summaries       |
+| POST   | `/api/tasks/{id}/summaries`       | Start one (`{"template_id", "provider", "model"}`) |
+| POST   | `/api/summaries/{id}/cancel`      | Stop a running summary                    |
+| DELETE | `/api/summaries/{id}`             | Delete a summary                          |
+| GET    | `/api/ai/providers`               | AI providers and whether they are connected |
+| GET    | `/api/ai/models`                  | Models of connected providers             |
+| GET    | `/api/ai/templates`               | Built-in and custom templates (`POST`, `PUT`, `DELETE` to manage) |
+| GET    | `/api/events`                     | SSE stream of live task/model/summary updates |
 
 Task status moves through `preparing` (fetching the source and storing its
 audio), `queued`, `running`, then `completed`, `failed` or `cancelled`.
@@ -161,6 +174,33 @@ assigned in order of first appearance in the transcript and are specific to
 each recording. Speech the model cannot match to a voice is labeled
 `Unknown speaker`. The speaker detection pass processes the whole recording at
 once, so long recordings require more system memory.
+
+### AI summaries
+
+Connect a provider under **AI → Providers**, then open a transcription's
+**Summary** tab. Providers come from
+[pi-ai](https://www.npmjs.com/package/@earendil-works/pi-ai): OpenAI,
+Anthropic, Google, OpenRouter, Bedrock, Groq, DeepSeek, xAI and many more.
+Sign in with an API key, or with a subscription (Claude Pro/Max, ChatGPT,
+GitHub Copilot and others). Keys in the server's environment, such as
+`OPENAI_API_KEY`, are picked up without signing in. **Add endpoint** connects
+an OpenAI-compatible server (Ollama, vLLM, LM Studio, llama.cpp) and lists its
+models.
+
+Some sign-ins finish on a `localhost` callback. When Whismur runs in Docker or on
+another machine, that page won't load. Copy its URL from the address bar and
+paste it into the sign-in dialog.
+
+The model reads the transcript through two tools rather than in one prompt.
+`read_transcript` takes an `offset` and a `limit` (default and maximum 30
+segments), and `search_transcript` finds segments by word or phrase. Summaries
+run on [pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable).
+If the server restarts mid-summary, the summary resumes where it stopped.
+
+Credentials are stored unencrypted in `whismur.db`, and the conversations behind
+summaries in `agent.db`, both in the data directory. Whismur has no login of its
+own. Anyone who can reach it can use the connected providers, so don't expose
+it beyond a trusted network.
 
 ## New model setup and behavior
 

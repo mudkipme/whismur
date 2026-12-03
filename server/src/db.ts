@@ -36,6 +36,48 @@ const MIGRATIONS = [
     PRIMARY KEY (task_id, position)
   ) WITHOUT ROWID;
   `,
+  `
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  CREATE TABLE ai_credentials (
+    provider_id TEXT PRIMARY KEY,
+    credential TEXT NOT NULL
+  );
+  CREATE TABLE ai_custom_providers (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE summary_templates (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE summaries (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    conversation_id INTEGER,
+    submission_id INTEGER,
+    template_name TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    error TEXT,
+    usage TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+  );
+  CREATE INDEX summaries_task ON summaries (task_id, created_at);
+  CREATE UNIQUE INDEX summaries_conversation ON summaries (conversation_id);
+  `,
 ];
 
 export function openDatabase(path: string): Database {

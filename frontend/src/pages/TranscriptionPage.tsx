@@ -1,10 +1,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 
 import { getTranscript, type Segment } from "@/api";
+import { SummaryPanel } from "@/components/ai/SummaryPanel";
 import { DownloadMenu, ManageMenu } from "@/components/TranscriptionMenus";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useTasks } from "@/hooks/useTasks";
 import { formatDuration, formatTimestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -80,6 +82,12 @@ const SegmentRow = memo(function SegmentRow({
 export default function TranscriptionPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("tab") === "summary" ? "summary" : "transcript";
+  const selectSummary = useCallback(
+    (summary: string) => setParams({ tab: "summary", summary }, { replace: true }),
+    [setParams],
+  );
   const { data: tasks, isLoading } = useTasks();
   const task = tasks?.find((t) => t.id === id);
   const completed = task?.status === "completed";
@@ -202,29 +210,43 @@ export default function TranscriptionPage() {
         )}
       </div>
 
-      {transcript.isLoading ? (
-        <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin" /> Loading transcript…
-        </div>
-      ) : transcript.isError ? (
-        <p className="py-10 text-center text-sm text-destructive">Failed to load the transcript.</p>
-      ) : segments.length === 0 ? (
-        <p className="py-10 text-center text-sm text-muted-foreground">No speech was recognized.</p>
-      ) : (
-        <div className="-mx-2">
-          {segments.map((segment, index) => (
-            <SegmentRow
-              key={index}
-              segment={segment}
-              showSpeaker={Boolean(segment.speaker) && segment.speaker !== segments[index - 1]?.speaker}
-              speakerColor={segment.speaker ? speakerColors.get(segment.speaker) : undefined}
-              active={index === active}
-              onSeek={seek}
-              rowRef={rowRefCallbacks[index]}
-            />
-          ))}
-        </div>
-      )}
+      <Tabs
+        value={tab}
+        onValueChange={(value) => setParams(value === "summary" ? { tab: value } : {}, { replace: true })}
+      >
+        <TabsList>
+          <TabsTrigger value="transcript">Transcript</TabsTrigger>
+          <TabsTrigger value="summary">Summary</TabsTrigger>
+        </TabsList>
+        <TabsContent value="transcript" className="mt-4">
+          {transcript.isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
+              <Loader2 className="h-5 w-5 animate-spin" /> Loading transcript…
+            </div>
+          ) : transcript.isError ? (
+            <p className="py-10 text-center text-sm text-destructive">Failed to load the transcript.</p>
+          ) : segments.length === 0 ? (
+            <p className="py-10 text-center text-sm text-muted-foreground">No speech was recognized.</p>
+          ) : (
+            <div className="-mx-2">
+              {segments.map((segment, index) => (
+                <SegmentRow
+                  key={index}
+                  segment={segment}
+                  showSpeaker={Boolean(segment.speaker) && segment.speaker !== segments[index - 1]?.speaker}
+                  speakerColor={segment.speaker ? speakerColors.get(segment.speaker) : undefined}
+                  active={index === active}
+                  onSeek={seek}
+                  rowRef={rowRefCallbacks[index]}
+                />
+              ))}
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="summary" className="mt-4">
+          <SummaryPanel task={task} selectedId={params.get("summary")} onSelect={selectSummary} onSeek={seek} />
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }

@@ -3,19 +3,15 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import type { Task } from "@/api";
+import type { AiLogin, ServerEvent, Summary, Task } from "@/api";
+
+type Handlers = { [E in ServerEvent["event"]]: (data: Extract<ServerEvent, { event: E }>["data"]) => void };
 
 /**
  * Opens a single SSE connection to /api/events and keeps the TanStack Query
- * cache live without polling.
- *
- * Named events:
- *  - `task`         -> full Task JSON; merged into the ['tasks'] cache. A task
- *                      that just completed raises a toast linking to it.
- *  - `task_deleted` -> { id };       removed from the ['tasks'] cache.
- *  - `models`       -> (no payload); invalidates ['models'].
- *
- * EventSource auto-reconnects on drops, so no manual retry logic is needed.
+ * cache live without polling. Finished tasks and summaries raise a toast
+ * linking to them. EventSource reconnects by itself; caches are refetched
+ * after a drop.
  */
 export function useEventStream() {
   const queryClient = useQueryClient();
@@ -27,77 +23,93 @@ export function useEventStream() {
   useEffect(() => {
     const source = new EventSource("/api/events");
     let hadError = false;
+    const runningSummaries = new Set<string>();
 
-    const upsertTask = (incoming: Task) => {
-      const previous = queryClient.getQueryData<Task[]>(["tasks"])?.find((t) => t.id === incoming.id);
-      if (previous && previous.status !== "completed" && incoming.status === "completed") {
-        toast.success(`“${incoming.title}” is ready`, {
-          action: { label: "Open", onClick: () => navigateRef.current(`/transcriptions/${incoming.id}`) },
-        });
-      }
-      queryClient.setQueryData<Task[]>(["tasks"], (prev) => {
-        const list = prev ?? [];
-        const idx = list.findIndex((t) => t.id === incoming.id);
-        if (idx === -1) {
-          return [incoming, ...list];
+    const handlers: Handlers = {
+      task: (incoming: Task) => {
+        const previous = queryClient.getQueryData<Task[]>(["tasks"])?.find((t) => t.id === incoming.id);
+        if (previous && previous.status !== "completed" && incoming.status === "completed") {
+          toast.success(`“${incoming.title}” is ready`, {
+            action: { label: "Open", onClick: () => navigateRef.current(`/transcriptions/${incoming.id}`) },
+          });
         }
-        const next = list.slice();
-        next[idx] = { ...next[idx], ...incoming };
-        return next;
-      });
+        queryClient.setQueryData<Task[]>(["tasks"], (prev = []) => {
+          const idx = prev.findIndex((t) => t.id === incoming.id);
+          if (idx === -1) return [incoming, ...prev];
+          const next = prev.slice();
+          next[idx] = { ...next[idx], ...incoming };
+          return next;
+        });
+      },
+      task_deleted: ({ id }) => {
+        queryClient.setQueryData<Task[]>(["tasks"], (prev = []) => prev.filter((t) => t.id !== id));
+      },
+      models: () => {
+        queryClient.invalidateQueries({ queryKey: ["models"] });
+      },
+      summary: (incoming: Summary) => {
+        const key = ["summaries", incoming.task_id];
+        const wasRunning =
+          runningSummaries.delete(incoming.id) ||
+          queryClient.getQueryData<Summary[]>(key)?.find((s) => s.id === incoming.id)?.status === "running";
+        if (incoming.status === "running") runningSummaries.add(incoming.id);
+        if (wasRunning && incoming.status === "completed") {
+          const title = queryClient.getQueryData<Task[]>(["tasks"])?.find((t) => t.id === incoming.task_id)?.title;
+          toast.success(title ? `Summary of “${title}” is ready` : "Summary is ready", {
+            action: {
+              label: "Open",
+              onClick: () => navigateRef.current(`/transcriptions/${incoming.task_id}?tab=summary&summary=${incoming.id}`),
+            },
+          });
+        }
+        if (!queryClient.getQueryData(key)) return;
+        queryClient.setQueryData<Summary[]>(key, (prev = []) => {
+          const idx = prev.findIndex((s) => s.id === incoming.id);
+          if (idx === -1) return [incoming, ...prev];
+          const next = prev.slice();
+          next[idx] = incoming;
+          return next;
+        });
+      },
+      summary_deleted: ({ id, task_id }) => {
+        queryClient.setQueryData<Summary[]>(["summaries", task_id], (prev) => prev?.filter((s) => s.id !== id));
+      },
+      ai_login: (login: AiLogin) => {
+        queryClient.setQueryData(["ai-login", login.id], login);
+      },
+      ai_providers: () => {
+        queryClient.invalidateQueries({ queryKey: ["ai-providers"] });
+        queryClient.invalidateQueries({ queryKey: ["ai-models"] });
+      },
     };
 
-    const removeTask = (id: string) => {
-      queryClient.setQueryData<Task[]>(["tasks"], (prev) =>
-        (prev ?? []).filter((t) => t.id !== id),
-      );
-    };
-
-    const onTask = (event: MessageEvent) => {
-      try {
-        upsertTask(JSON.parse(event.data) as Task);
-      } catch {
-        /* ignore malformed payloads */
-      }
-    };
-
-    const onTaskDeleted = (event: MessageEvent) => {
-      try {
-        const { id } = JSON.parse(event.data) as { id: string };
-        if (id) removeTask(id);
-      } catch {
-        /* ignore */
-      }
-    };
-
-    const onModels = () => {
-      queryClient.invalidateQueries({ queryKey: ["models"] });
-    };
+    const listeners = Object.entries(handlers).map(([event, handle]) => {
+      const listener = (message: MessageEvent) => {
+        try {
+          (handle as (data: unknown) => void)(JSON.parse(message.data));
+        } catch {
+          // Ignore malformed payloads.
+        }
+      };
+      source.addEventListener(event, listener as EventListener);
+      return () => source.removeEventListener(event, listener as EventListener);
+    });
 
     source.onerror = () => {
       hadError = true;
     };
     source.onopen = () => {
-      if (hadError) {
-        hadError = false;
-        queryClient.invalidateQueries({ queryKey: ["tasks"] });
-        queryClient.invalidateQueries({ queryKey: ["models"] });
+      if (!hadError) return;
+      hadError = false;
+      for (const key of ["tasks", "models", "summaries", "ai-providers", "ai-models", "ai-login"]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
       }
     };
-
-    source.addEventListener("task", onTask as EventListener);
-    source.addEventListener("task_deleted", onTaskDeleted as EventListener);
-    source.addEventListener("models", onModels as EventListener);
 
     return () => {
       source.onerror = null;
       source.onopen = null;
-      source.removeEventListener("task", onTask as EventListener);
-      source.removeEventListener(
-        "task_deleted",
-        onTaskDeleted as EventListener,
-      );
-      source.removeEventListener("models", onModels as EventListener);
+      listeners.forEach((remove) => remove());
       source.close();
     };
   }, [queryClient]);

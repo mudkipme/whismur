@@ -1,11 +1,20 @@
 // Typed fetch client for the Whismur server, served same-origin under /api.
 import type {
+  AiAuthType,
+  AiLogin,
+  AiModel,
+  AiProvider,
+  CreateSummary,
   CreateUrlTask,
+  CustomProviderInput,
   ExportFormat,
   GpuInfo,
   Message,
   ModelInfo,
   Segment,
+  Summary,
+  SummaryTemplate,
+  SummaryTemplateInput,
   Task,
   TaskOptions,
 } from "@whismur/shared";
@@ -92,6 +101,80 @@ export function exportUrl(id: string, format: ExportFormat): string {
 
 export function audioDownloadUrl(task: Task): string | null {
   return task.audio_url ? `${task.audio_url}?download` : null;
+}
+
+// --- AI summaries -----------------------------------------------------------
+
+export function listSummaries(taskId: string): Promise<Summary[]> {
+  return request<Summary[]>(`/api/tasks/${taskId}/summaries`);
+}
+
+export function createSummary(taskId: string, input: CreateSummary): Promise<Summary> {
+  return request<Summary>(`/api/tasks/${taskId}/summaries`, json("POST", input));
+}
+
+export function cancelSummary(id: string): Promise<Message> {
+  return request<Message>(`/api/summaries/${id}/cancel`, { method: "POST" });
+}
+
+export function deleteSummary(id: string): Promise<Message> {
+  return request<Message>(`/api/summaries/${id}`, { method: "DELETE" });
+}
+
+export function listTemplates(): Promise<SummaryTemplate[]> {
+  return request<SummaryTemplate[]>("/api/ai/templates");
+}
+
+export function createTemplate(input: SummaryTemplateInput): Promise<SummaryTemplate> {
+  return request<SummaryTemplate>("/api/ai/templates", json("POST", input));
+}
+
+export function updateTemplate(id: string, input: SummaryTemplateInput): Promise<SummaryTemplate> {
+  return request<SummaryTemplate>(`/api/ai/templates/${encodeURIComponent(id)}`, json("PUT", input));
+}
+
+export function deleteTemplate(id: string): Promise<Message> {
+  return request<Message>(`/api/ai/templates/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function listAiProviders(): Promise<AiProvider[]> {
+  return request<AiProvider[]>("/api/ai/providers");
+}
+
+export function listAiModels(): Promise<AiModel[]> {
+  return request<AiModel[]>("/api/ai/models");
+}
+
+export function addCustomProvider(input: CustomProviderInput): Promise<{ id: string }> {
+  return request<{ id: string }>("/api/ai/providers", json("POST", input));
+}
+
+export function removeCustomProvider(id: string): Promise<Message> {
+  return request<Message>(`/api/ai/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+export function refreshProviderModels(id: string): Promise<Message> {
+  return request<Message>(`/api/ai/providers/${encodeURIComponent(id)}/refresh`, { method: "POST" });
+}
+
+export function disconnectProvider(id: string): Promise<Message> {
+  return request<Message>(`/api/ai/providers/${encodeURIComponent(id)}/credential`, { method: "DELETE" });
+}
+
+export function startLogin(provider: string, type: AiAuthType): Promise<AiLogin> {
+  return request<AiLogin>("/api/ai/logins", json("POST", { provider, type }));
+}
+
+export function getLogin(id: string): Promise<AiLogin> {
+  return request<AiLogin>(`/api/ai/logins/${id}`);
+}
+
+export function respondToLogin(id: string, promptId: string, value: string): Promise<Message> {
+  return request<Message>(`/api/ai/logins/${id}/respond`, json("POST", { prompt_id: promptId, value }));
+}
+
+export function cancelLogin(id: string): Promise<Message> {
+  return request<Message>(`/api/ai/logins/${id}`, { method: "DELETE" });
 }
 
 // --- Models ---------------------------------------------------------------

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
-import { AudioLines, Boxes, FileText, ListChecks } from "lucide-react";
+import { AudioLines, Boxes, FileText, ListChecks, Sparkles } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useEventStream } from "@/hooks/useEventStream";
@@ -8,6 +8,7 @@ import TasksPage from "@/pages/TasksPage";
 import TranscriptionsPage from "@/pages/TranscriptionsPage";
 import TranscriptionPage from "@/pages/TranscriptionPage";
 import ModelsPage from "@/pages/ModelsPage";
+import AiPage from "@/pages/AiPage";
 
 function NavItem({
   to,
@@ -63,6 +64,9 @@ export default function App() {
             <NavItem to="/models" icon={Boxes}>
               Models
             </NavItem>
+            <NavItem to="/ai" icon={Sparkles}>
+              AI
+            </NavItem>
           </nav>
         </div>
       </header>
@@ -73,6 +77,7 @@ export default function App() {
           <Route path="/transcriptions" element={<TranscriptionsPage />} />
           <Route path="/transcriptions/:id" element={<TranscriptionPage />} />
           <Route path="/models" element={<ModelsPage />} />
+          <Route path="/ai" element={<AiPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </main>

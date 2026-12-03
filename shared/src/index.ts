@@ -92,7 +92,112 @@ export interface Message {
   message: string;
 }
 
+// --- AI summaries -----------------------------------------------------------
+
+export type SummaryStatus = "running" | "completed" | "failed" | "cancelled";
+
+export interface SummaryUsage {
+  input: number;
+  output: number;
+  total_tokens: number;
+  /** USD, when the model has pricing. */
+  cost: number;
+}
+
+export interface Summary {
+  id: string;
+  task_id: string;
+  template_name: string;
+  provider: string;
+  model: string;
+  status: SummaryStatus;
+  /** Markdown; streams in while running. */
+  content: string;
+  /** What the agent is doing right now, while running. */
+  activity: string | null;
+  error: string | null;
+  usage: SummaryUsage | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface CreateSummary {
+  template_id: string;
+  provider: string;
+  model: string;
+}
+
+export interface SummaryTemplate {
+  id: string;
+  name: string;
+  prompt: string;
+  builtin: boolean;
+}
+
+export interface SummaryTemplateInput {
+  name: string;
+  prompt: string;
+}
+
+export type AiAuthType = "api_key" | "oauth";
+
+export interface AiProvider {
+  id: string;
+  name: string;
+  /** Sign-in methods the web UI can run. */
+  methods: { type: AiAuthType; label: string }[];
+  /** How requests authenticate now, or null when not set up. */
+  configured: { type: AiAuthType; source: string | null; stored: boolean } | null;
+  model_count: number;
+  /** Set for OpenAI-compatible endpoints added in Whismur. */
+  base_url: string | null;
+}
+
+export interface AiModel {
+  provider: string;
+  provider_name: string;
+  id: string;
+  name: string;
+  reasoning: boolean;
+  context_window: number;
+}
+
+export interface CustomProviderInput {
+  name: string;
+  base_url: string;
+  api_key?: string;
+}
+
+export type AiLoginEvent =
+  | { type: "info"; message: string; links?: { url: string; label?: string }[] }
+  | { type: "auth_url"; url: string; instructions?: string }
+  | { type: "device_code"; user_code: string; verification_uri: string }
+  | { type: "progress"; message: string };
+
+export interface AiLoginPrompt {
+  id: string;
+  type: "text" | "secret" | "select" | "manual_code";
+  message: string;
+  placeholder?: string;
+  options?: { id: string; label: string; description?: string }[];
+}
+
+export interface AiLogin {
+  id: string;
+  provider: string;
+  type: AiAuthType;
+  status: "running" | "done" | "failed" | "cancelled";
+  error: string | null;
+  events: AiLoginEvent[];
+  prompt: AiLoginPrompt | null;
+}
+
 export type ServerEvent =
   | { event: "task"; data: Task }
   | { event: "task_deleted"; data: { id: string } }
-  | { event: "models"; data: Record<string, never> };
+  | { event: "models"; data: Record<string, never> }
+  | { event: "summary"; data: Summary }
+  | { event: "summary_deleted"; data: { id: string; task_id: string } }
+  | { event: "ai_login"; data: AiLogin }
+  | { event: "ai_providers"; data: Record<string, never> };
