@@ -49,7 +49,7 @@ export function TaskItem({ task, now }: { task: Task; now: number }) {
               <span className="truncate font-medium" title={task.source_name}>
                 {task.title}
               </span>
-              <Badge variant={STATUS_VARIANT[task.status]}>{task.status}</Badge>
+              <Badge variant={STATUS_VARIANT[task.status]} className="shrink-0 capitalize">{task.status}</Badge>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>{task.model}</span>

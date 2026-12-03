@@ -9,6 +9,7 @@ import { MindmapPanel } from "@/components/ai/MindmapPanel";
 import { SummaryPanel } from "@/components/ai/SummaryPanel";
 import { DownloadMenu, ManageMenu } from "@/components/TranscriptionMenus";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useTasks } from "@/hooks/useTasks";
 import { formatDuration, formatTimestamp } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -101,6 +102,7 @@ export default function TranscriptionPage() {
   const { data: tasks, isLoading } = useTasks();
   const task = tasks?.find((t) => t.id === id);
   const completed = task?.status === "completed";
+  useDocumentTitle(task?.title ?? "Transcriptions");
   const transcript = useQuery({
     queryKey: ["transcript", id],
     queryFn: () => getTranscript(id),
@@ -224,7 +226,7 @@ export default function TranscriptionPage() {
         value={tab}
         onValueChange={(value) => setParams(value === "transcript" ? {} : { tab: value }, { replace: true })}
       >
-        <TabsList>
+        <TabsList className="grid w-full grid-cols-4 sm:inline-flex sm:w-auto">
           <TabsTrigger value="transcript">Transcript</TabsTrigger>
           <TabsTrigger value="summary">Summary</TabsTrigger>
           <TabsTrigger value="mindmap">Mind map</TabsTrigger>

@@ -3,12 +3,14 @@ import { Loader2 } from "lucide-react";
 
 import { NewTranscription } from "@/components/NewTranscription";
 import { TaskItem } from "@/components/TaskItem";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useNow, useTasks } from "@/hooks/useTasks";
 
 export default function TasksPage() {
   const { data = [], isLoading, isError } = useTasks();
   const tasks = data.filter((task) => task.status !== "completed");
   const now = useNow(tasks.length > 0);
+  useDocumentTitle();
 
   return (
     <div className="space-y-6">

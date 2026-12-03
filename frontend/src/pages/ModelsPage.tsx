@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { humanizeBytes } from "@/lib/format";
 
 function GpuStatus() {
@@ -185,6 +186,7 @@ function ModelRow({
 }
 
 export default function ModelsPage() {
+  useDocumentTitle("Models");
   const {
     data: models = [],
     isLoading,
@@ -193,8 +195,8 @@ export default function ModelsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Models</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-xl font-semibold">Models</h1>
         <GpuStatus />
       </div>
 

@@ -1,53 +1,56 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* Class-based dark mode (we set class="dark" on <html>). */
+/* Class-based dark mode, toggled on <html> by the theme provider. */
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --radius: 0.5rem;
 
-  --background: hsl(0 0% 100%);
-  --foreground: hsl(222.2 84% 4.9%);
-  --card: hsl(0 0% 100%);
-  --card-foreground: hsl(222.2 84% 4.9%);
-  --popover: hsl(0 0% 100%);
-  --popover-foreground: hsl(222.2 84% 4.9%);
-  --primary: hsl(222.2 47.4% 11.2%);
-  --primary-foreground: hsl(210 40% 98%);
-  --secondary: hsl(210 40% 96.1%);
-  --secondary-foreground: hsl(222.2 47.4% 11.2%);
-  --muted: hsl(210 40% 96.1%);
-  --muted-foreground: hsl(215.4 16.3% 46.9%);
-  --accent: hsl(210 40% 96.1%);
-  --accent-foreground: hsl(222.2 47.4% 11.2%);
-  --destructive: hsl(0 84.2% 60.2%);
-  --destructive-foreground: hsl(210 40% 98%);
-  --border: hsl(214.3 31.8% 91.4%);
-  --input: hsl(214.3 31.8% 91.4%);
-  --ring: hsl(222.2 84% 4.9%);
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.2 0.02 290);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.2 0.02 290);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.2 0.02 290);
+  --primary: oklch(0.47 0.18 293);
+  --primary-foreground: oklch(0.985 0.005 300);
+  --secondary: oklch(0.965 0.008 295);
+  --secondary-foreground: oklch(0.25 0.03 290);
+  --muted: oklch(0.965 0.008 295);
+  --muted-foreground: oklch(0.52 0.02 290);
+  --accent: oklch(0.95 0.016 295);
+  --accent-foreground: oklch(0.25 0.03 290);
+  --destructive: oklch(0.577 0.215 27);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0.915 0.01 295);
+  --input: oklch(0.885 0.012 295);
+  --ring: oklch(0.55 0.17 293);
 }
 
 .dark {
-  --background: hsl(222.2 84% 4.9%);
-  --foreground: hsl(210 40% 98%);
-  --card: hsl(222.2 84% 4.9%);
-  --card-foreground: hsl(210 40% 98%);
-  --popover: hsl(222.2 84% 4.9%);
-  --popover-foreground: hsl(210 40% 98%);
-  --primary: hsl(210 40% 98%);
-  --primary-foreground: hsl(222.2 47.4% 11.2%);
-  --secondary: hsl(217.2 32.6% 17.5%);
-  --secondary-foreground: hsl(210 40% 98%);
-  --muted: hsl(217.2 32.6% 17.5%);
-  --muted-foreground: hsl(215 20.2% 65.1%);
-  --accent: hsl(217.2 32.6% 17.5%);
-  --accent-foreground: hsl(210 40% 98%);
-  --destructive: hsl(0 62.8% 30.6%);
-  --destructive-foreground: hsl(210 40% 98%);
-  --border: hsl(217.2 32.6% 17.5%);
-  --input: hsl(217.2 32.6% 17.5%);
-  --ring: hsl(212.7 26.8% 83.9%);
+  color-scheme: dark;
+
+  --background: oklch(0.16 0.015 290);
+  --foreground: oklch(0.96 0.006 300);
+  --card: oklch(0.16 0.015 290);
+  --card-foreground: oklch(0.96 0.006 300);
+  --popover: oklch(0.2 0.018 290);
+  --popover-foreground: oklch(0.96 0.006 300);
+  --primary: oklch(0.74 0.13 298);
+  --primary-foreground: oklch(0.2 0.05 293);
+  --secondary: oklch(0.255 0.02 290);
+  --secondary-foreground: oklch(0.96 0.006 300);
+  --muted: oklch(0.255 0.02 290);
+  --muted-foreground: oklch(0.71 0.02 290);
+  --accent: oklch(0.275 0.026 292);
+  --accent-foreground: oklch(0.96 0.006 300);
+  --destructive: oklch(0.65 0.2 25);
+  --destructive-foreground: oklch(0.985 0 0);
+  --border: oklch(0.28 0.02 290);
+  --input: oklch(0.32 0.022 290);
+  --ring: oklch(0.74 0.13 298);
 }
 
 /* Map the design tokens onto Tailwind's theme so utilities like
@@ -84,7 +87,7 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
 }
 

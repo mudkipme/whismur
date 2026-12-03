@@ -40,7 +40,7 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, humanizeBytes } from "@/lib/format";
 
 const RECORDING_EXT: Record<string, string> = {
   "audio/webm": ".webm",
@@ -223,23 +223,23 @@ export function NewTranscription() {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="p-4 sm:p-6">
         <CardTitle className="text-xl">New transcription</CardTitle>
         <CardDescription>
           Upload a file, paste a URL, or record from your microphone.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-5">
+      <CardContent className="space-y-5 p-4 pt-0 sm:p-6 sm:pt-0">
         <Tabs value={tab} onValueChange={(v) => setTab(v as SourceType)}>
           <TabsList className="grid w-full grid-cols-3">
             <TabsTrigger value="upload" className="gap-2">
-              <Upload className="h-4 w-4" /> Upload
+              <Upload className="hidden h-4 w-4 sm:block" /> Upload
             </TabsTrigger>
             <TabsTrigger value="url" className="gap-2">
-              <Link2 className="h-4 w-4" /> URL
+              <Link2 className="hidden h-4 w-4 sm:block" /> URL
             </TabsTrigger>
             <TabsTrigger value="microphone" className="gap-2">
-              <Mic className="h-4 w-4" /> Microphone
+              <Mic className="hidden h-4 w-4 sm:block" /> Microphone
             </TabsTrigger>
           </TabsList>
 
@@ -274,12 +274,17 @@ export function NewTranscription() {
                 "flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-8 text-center transition-colors",
                 dragOver
                   ? "border-primary bg-accent"
-                  : "border-input hover:border-primary/50",
+                  : file
+                    ? "border-primary/40 bg-accent/40 hover:border-primary/60"
+                    : "border-input hover:border-primary/50",
               )}
             >
-              <FileAudio className="h-8 w-8 text-muted-foreground" />
+              <FileAudio className={cn("h-8 w-8", file ? "text-primary" : "text-muted-foreground")} />
               {file ? (
-                <span className="text-sm font-medium">{file.name}</span>
+                <>
+                  <span className="max-w-full break-all text-sm font-medium">{file.name}</span>
+                  <span className="text-xs text-muted-foreground">{humanizeBytes(file.size)}</span>
+                </>
               ) : (
                 <>
                   <span className="text-sm font-medium">

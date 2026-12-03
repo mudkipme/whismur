@@ -40,7 +40,7 @@ export function DownloadMenu({ task, iconOnly = false }: { task: Task; iconOnly?
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size={iconOnly ? "icon" : "sm"} aria-label="Download">
           <Download />
-          {iconOnly ? null : "Download"}
+          {iconOnly ? null : <span className="hidden sm:inline">Download</span>}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">

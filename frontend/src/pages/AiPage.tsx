@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 
 const errorToast = (fallback: string) => (err: unknown) => toast.error(err instanceof ApiError ? err.message : fallback);
 
@@ -396,6 +397,7 @@ function TemplatesTab() {
 export default function AiPage() {
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "templates" ? "templates" : "providers";
+  useDocumentTitle("AI");
 
   return (
     <div className="space-y-4">

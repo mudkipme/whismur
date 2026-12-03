@@ -4,6 +4,7 @@ import { Inbox, Loader2, Search } from "lucide-react";
 
 import { DownloadMenu, ManageMenu } from "@/components/TranscriptionMenus";
 import { Input } from "@/components/ui/input";
+import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useNow, useTasks } from "@/hooks/useTasks";
 import { formatDuration, relativeTime } from "@/lib/format";
 
@@ -14,6 +15,7 @@ export default function TranscriptionsPage() {
   const needle = query.trim().toLowerCase();
   const visible = needle ? transcriptions.filter((t) => t.title.toLowerCase().includes(needle)) : transcriptions;
   const now = useNow(transcriptions.length > 0);
+  useDocumentTitle("Transcriptions");
 
   if (isLoading) {
     return (
