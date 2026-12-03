@@ -5,6 +5,7 @@ import type { CreateSummary, Summary, SummaryStatus, SummaryUsage } from "@whism
 import type { TaskStore } from "../db";
 import type { EventHub } from "../events";
 import { type AgentRuntime, ctx, type LiveProgress } from "./agent";
+import { rangeCount, resolveStreamingCitations, validateAndResolveCitations } from "./evidence";
 import type { AiProviders } from "./providers";
 import type { TemplateStore } from "./templates";
 
@@ -62,6 +63,7 @@ export class SummaryService {
 
   private serialize(row: SummaryRow): Summary {
     const live = row.status === "running" ? this.live.get(row.id) : undefined;
+    const streaming = live?.text ? resolveStreamingCitations(live.text, this.store.segments(row.task_id)) : "";
     return {
       id: row.id,
       task_id: row.task_id,
@@ -69,7 +71,7 @@ export class SummaryService {
       provider: row.provider,
       model: row.model,
       status: row.status,
-      content: live?.text || row.content,
+      content: streaming || row.content,
       activity: live?.activity ?? (row.status === "running" ? "Starting" : null),
       error: row.error,
       usage: row.usage ? (JSON.parse(row.usage) as SummaryUsage) : null,
@@ -149,8 +151,23 @@ export class SummaryService {
       if (!settled) return this.fail(id, "The summary was lost. Generate it again.");
       const usage = await this.agent.usage(conversationId);
       if (settled.status === "done") {
-        const content = await this.agent.answer(conversationId, settled);
-        this.finish(id, content ? { status: "completed", content, usage } : { status: "failed", error: "The model returned no summary.", usage });
+        const raw = await this.agent.answer(conversationId, settled);
+        if (!raw) {
+          this.finish(id, { status: "failed", error: "The model returned no summary.", usage });
+        } else {
+          const segments = this.store.segments(row.task_id);
+          const ledger = await this.agent.reads(conversationId);
+          if (segments.length > 0 && rangeCount(ledger.read) < segments.length) {
+            this.finish(id, { status: "failed", error: "The model finished before reading the entire transcript.", usage });
+          } else {
+            const validation = validateAndResolveCitations(raw, segments, ledger.inspected);
+            if (!validation.ok) {
+              this.finish(id, { status: "failed", error: "The model returned citations that could not be verified. Generate the summary again.", usage });
+            } else {
+              this.finish(id, { status: "completed", content: validation.text, usage });
+            }
+          }
+        }
       } else if (settled.reason === "aborted") {
         this.finish(id, { status: "cancelled", usage });
       } else {

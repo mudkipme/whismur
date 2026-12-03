@@ -107,12 +107,17 @@ test("a summary reads the transcript through tools and stores the answer", async
   let seen: string[] = [];
   faux.setResponses([
     fauxAssistantMessage(
-      [fauxToolCall("read_transcript", { offset: 0 }), fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("search_transcript", { query: "budget" })],
+      [
+        fauxToolCall("read_transcript", { offset: 0 }),
+        fauxToolCall("read_transcript", { offset: 30 }),
+        fauxToolCall("read_transcript", { offset: 60 }),
+        fauxToolCall("search_transcript", { query: "budget" }),
+      ],
       { stopReason: "toolUse" },
     ),
     (context) => {
       seen = toolResults(context);
-      return fauxAssistantMessage([fauxText("## Overview\nThe team agreed to ship the budget review [2:48].")]);
+      return fauxAssistantMessage([fauxText("## Overview\nThe team agreed to ship the budget review [#42].")]);
     },
   ]);
 
@@ -121,12 +126,54 @@ test("a summary reads the transcript through tools and stores the answer", async
   expect(await response.json()).toMatchObject({ status: "running", template_name: "Meeting minutes" });
 
   const summary = await waitForSummary(taskId, (s) => s.status !== "running");
-  expect(summary).toMatchObject({ status: "completed", content: "## Overview\nThe team agreed to ship the budget review [2:48].", activity: null });
+  expect(summary).toMatchObject({ status: "completed", content: "## Overview\nThe team agreed to ship the budget review [2:48](#s=42).", activity: null });
   expect(summary.usage?.total_tokens).toBeGreaterThan(0);
-  expect(seen).toHaveLength(3);
+  expect(seen).toHaveLength(4);
   expect(seen[0]).toStartWith("Segments #0–#29 of 75:");
   expect(seen[1]).toStartWith("Segments #30–#59 of 75:");
-  expect(seen[2]).toContain("#42");
+  expect(seen[2]).toStartWith("Segments #60–#74 of 75:");
+  expect(seen[3]).toContain("#42");
+});
+
+test("a summary enforces full-read coverage and repairs invalid citations before saving", async () => {
+  const taskId = completedTask();
+  let prompts: string[] = [];
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 0 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("Premature summary."),
+    fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("read_transcript", { offset: 60 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("They agreed to ship on Friday [2:48]."),
+    (context) => {
+      prompts = context.messages.flatMap((m) => (m.role === "user" && typeof m.content === "string" ? [m.content] : []));
+      return fauxAssistantMessage("They agreed to ship on Friday [#42].");
+    },
+  ]);
+
+  await request(`/api/tasks/${taskId}/summaries`, send("POST", { template_id: "builtin:summary", provider: "faux", model: faux.getModel().id }));
+  const summary = await waitForSummary(taskId, (s) => s.status !== "running");
+  expect(summary).toMatchObject({ status: "completed", content: "They agreed to ship on Friday [2:48](#s=42)." });
+  expect(prompts.some((p) => p.includes("Read the remaining segments") && p.includes("offset 30"))).toBe(true);
+  expect(prompts.some((p) => p.includes("draft failed citation validation"))).toBe(true);
+  expect(faux.getPendingResponseCount()).toBe(0);
+});
+
+test("a summary fails if citations remain invalid after repair attempts", async () => {
+  const taskId = completedTask();
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall("read_transcript", { offset: 0 }), fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("read_transcript", { offset: 60 })],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage("Bad citation [#999]."),
+    fauxAssistantMessage("Still bad [#999]."),
+    fauxAssistantMessage("Still bad [#999]."),
+  ]);
+
+  await request(`/api/tasks/${taskId}/summaries`, send("POST", { template_id: "builtin:brief", provider: "faux", model: faux.getModel().id }));
+  const summary = await waitForSummary(taskId, (s) => s.status !== "running");
+  expect(summary.status).toBe("failed");
+  expect(summary.content).toBe("");
+  expect(summary.error).toContain("citations");
 });
 
 test("model errors fail the summary with the provider's message", async () => {
@@ -213,7 +260,7 @@ test("a chat answers follow-up questions with the earlier turns in context", asy
       return fauxAssistantMessage([fauxToolCall("search_transcript", { query: "budget" })], { stopReason: "toolUse" });
     },
     fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 40, limit: 5 })], { stopReason: "toolUse" }),
-    fauxAssistantMessage("They agreed to ship the budget review on Friday [2:48]."),
+    fauxAssistantMessage("They agreed to ship the budget review on Friday [#42]."),
     (context) => {
       followUp = context.messages.flatMap((m) => (m.role === "user" && typeof m.content === "string" ? [m.content] : []));
       return fauxAssistantMessage("Speaker 1 said it.");
@@ -239,11 +286,43 @@ test("a chat answers follow-up questions with the earlier turns in context", asy
     { role: "user", text: "What was decided?", steps: [] },
     {
       role: "assistant",
-      text: "They agreed to ship the budget review on Friday [2:48].",
+      text: "They agreed to ship the budget review on Friday [2:48](#s=42).",
       steps: ["Searched for “budget”", "Read segments 41–45"],
     },
     { role: "user", text: "Who said it?", steps: [] },
     { role: "assistant", text: "Speaker 1 said it.", steps: [] },
+  ]);
+});
+
+test("Ask AI does not require full-read coverage, repairs unread citations, and hides internal nudges", async () => {
+  const taskId = completedTask();
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 40, limit: 5 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("Ship on Friday [#70]."),
+    fauxAssistantMessage("Ship on Friday [#42]."),
+    // Second turn cites an unread segment and fails after 2 repair attempts.
+    fauxAssistantMessage("Also see [#70]."),
+    fauxAssistantMessage("Still [#70]."),
+    fauxAssistantMessage("Still [#70]."),
+  ]);
+  const model = faux.getModel().id;
+  const chat = (await (await request(`/api/tasks/${taskId}/chats`, send("POST", { text: "When do we ship?", provider: "faux", model }))).json()) as Chat;
+  expect(await waitForChat(chat.id, taskId)).toMatchObject({ busy: false, error: null });
+
+  let messages = (await (await request(`/api/chats/${chat.id}/messages`)).json()) as ChatMessage[];
+  expect(messages.map(({ role, text }) => ({ role, text }))).toEqual([
+    { role: "user", text: "When do we ship?" },
+    { role: "assistant", text: "Ship on Friday [2:48](#s=42)." },
+  ]);
+
+  await request(`/api/chats/${chat.id}/messages`, send("POST", { text: "Anything else?", provider: "faux", model }));
+  expect((await waitForChat(chat.id, taskId)).error).toContain("citations");
+  messages = (await (await request(`/api/chats/${chat.id}/messages`)).json()) as ChatMessage[];
+  // The failed turn's unverified draft is not shown as an assistant answer.
+  expect(messages.map(({ role, text }) => ({ role, text }))).toEqual([
+    { role: "user", text: "When do we ship?" },
+    { role: "assistant", text: "Ship on Friday [2:48](#s=42)." },
+    { role: "user", text: "Anything else?" },
   ]);
 });
 
@@ -282,21 +361,34 @@ const MAP: JsonObject = {
   topics: [
     {
       label: "Budget",
-      time: "[2:48]",
-      points: [{ label: "Ship the review on Friday", time: "2:48–2:51", details: [{ label: "Owner: Speaker 1" }] }],
+      points: [{ label: "Ship the review on Friday", refs: [42], details: [{ label: "Owner: Speaker 1", refs: [42] }] }],
     },
-    { label: "", points: [] },
-    { label: "Wrap-up", time: "1:04:56", points: [] },
+    { label: "Wrap-up", refs: [70], points: [] },
   ],
 };
 
-test("a mind map is written through its tool and ends the run", async () => {
+test("a mind map enforces full-read coverage, lone submission, and verified segment refs", async () => {
   const taskId = completedTask();
   faux.setResponses([
-    fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 0 }), fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("read_transcript", { offset: 60 })], {
-      stopReason: "toolUse",
-    }),
-    fauxAssistantMessage([fauxToolCall("write_mindmap", { title: "Standup", topics: [] })], { stopReason: "toolUse" }),
+    // Partial read followed by premature write_mindmap is rejected.
+    fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 0 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("write_mindmap", MAP)], { stopReason: "toolUse" }),
+    // Finish reading, but mixing read_transcript with write_mindmap in one round blocks write_mindmap.
+    fauxAssistantMessage(
+      [fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("read_transcript", { offset: 60 }), fauxToolCall("write_mindmap", MAP)],
+      { stopReason: "toolUse" },
+    ),
+    // Invalid leaf without refs is rejected for in-run repair.
+    fauxAssistantMessage(
+      [fauxToolCall("write_mindmap", { title: "Standup", topics: [{ label: "Budget", points: [{ label: "No refs" }] }] })],
+      { stopReason: "toolUse" },
+    ),
+    // Out-of-range ref is rejected.
+    fauxAssistantMessage(
+      [fauxToolCall("write_mindmap", { title: "Standup", topics: [{ label: "Budget", points: [{ label: "Bad ref", refs: [999] }] }] })],
+      { stopReason: "toolUse" },
+    ),
+    // Valid lone submission succeeds and derives parent refs/times.
     fauxAssistantMessage([fauxToolCall("write_mindmap", MAP)], { stopReason: "toolUse" }),
   ]);
 
@@ -307,22 +399,40 @@ test("a mind map is written through its tool and ends the run", async () => {
   expect(mindmap.root).toEqual({
     label: "Weekly standup",
     time: null,
+    segments: [42, 70],
     children: [
       {
         label: "Budget",
         time: 168,
-        children: [{ label: "Ship the review on Friday", time: 168, children: [{ label: "Owner: Speaker 1", time: null, children: [] }] }],
+        segments: [42],
+        children: [
+          {
+            label: "Ship the review on Friday",
+            time: 168,
+            segments: [42],
+            children: [{ label: "Owner: Speaker 1", time: 168, segments: [42], children: [] }],
+          },
+        ],
       },
-      { label: "Wrap-up", time: 3896, children: [] },
+      { label: "Wrap-up", time: 280, segments: [70], children: [] },
     ],
   });
   expect(faux.getPendingResponseCount()).toBe(0);
-  expect(faux.state.callCount).toBe(3);
+  expect(faux.state.callCount).toBe(6);
 });
 
 test("a mind map fails when the model answers in text instead", async () => {
   const taskId = completedTask();
-  faux.setResponses([fauxAssistantMessage("Here is a mind map: …")]);
+  faux.setResponses([
+    fauxAssistantMessage(
+      [fauxToolCall("read_transcript", { offset: 0 }), fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("read_transcript", { offset: 60 })],
+      { stopReason: "toolUse" },
+    ),
+    fauxAssistantMessage("Here is a mind map: …"),
+    fauxAssistantMessage("Still text."),
+    fauxAssistantMessage("Refusing to call the tool."),
+  ]);
   await request(`/api/tasks/${taskId}/mindmaps`, send("POST", { provider: "faux", model: faux.getModel().id }));
   expect(await waitForMindmap(taskId)).toMatchObject({ status: "failed", root: null, error: "The model did not draw a mind map." });
+  expect(faux.getPendingResponseCount()).toBe(0);
 });

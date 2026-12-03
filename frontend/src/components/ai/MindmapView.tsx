@@ -3,25 +3,33 @@ import type { IPureNode } from "markmap-common";
 import { Markmap } from "markmap-view";
 import { Maximize, Minimize, Scan, ZoomIn, ZoomOut } from "lucide-react";
 
-import type { MindmapNode } from "@/api";
+import type { MindmapNode, Segment } from "@/api";
+import { type PassageRef, SourcePassageDialog } from "@/components/ai/SummaryMarkdown";
 import { Button } from "@/components/ui/button";
 import { formatTimestamp } from "@/lib/format";
 
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
-function toMarkmap(node: MindmapNode): IPureNode {
-  const time = node.time != null ? ` <a class="mindmap-time" href="#t=${node.time}">${formatTimestamp(node.time)}</a>` : "";
-  return { content: escapeHtml(node.label) + time, children: node.children.map(toMarkmap) };
+function toMarkmap(node: MindmapNode, depth = 0): IPureNode {
+  let time = "";
+  if (depth > 0 && node.segments?.length && node.time != null) {
+    time = ` <a class="mindmap-time" href="#s=${node.segments.join(",")}" data-label="${escapeHtml(node.label)}">${formatTimestamp(node.time)}</a>`;
+  } else if (node.time != null) {
+    time = ` <a class="mindmap-time" href="#t=${node.time}">${formatTimestamp(node.time)}</a>`;
+  }
+  return { content: escapeHtml(node.label) + time, children: node.children.map((child) => toMarkmap(child, depth + 1)) };
 }
 
 /** An interactive mind map: drag to pan, scroll or pinch to zoom, click a circle to fold. */
 export default function MindmapView({
   root,
+  segments,
   live,
   onSeek,
 }: {
   root: MindmapNode;
+  segments?: Segment[];
   /** Refit as the map grows while it is written. */
   live: boolean;
   onSeek: (time: number) => void;
@@ -30,6 +38,7 @@ export default function MindmapView({
   const svgRef = useRef<SVGSVGElement>(null);
   const markmapRef = useRef<Markmap | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
+  const [evidence, setEvidence] = useState<{ title: string; passages: PassageRef[] } | null>(null);
 
   useEffect(() => {
     const markmap = Markmap.create(svgRef.current!, {
@@ -70,12 +79,33 @@ export default function MindmapView({
         ref={svgRef}
         className="h-full w-full"
         onClickCapture={(e) => {
-          const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#t="]');
+          const link = (e.target as Element).closest<HTMLAnchorElement>('a[href^="#s="], a[href^="#t="]');
           if (!link) return;
           e.preventDefault();
           e.stopPropagation();
-          onSeek(Number(link.getAttribute("href")!.slice(3)));
+          const href = link.getAttribute("href")!;
+          if (href.startsWith("#s=")) {
+            const indexes = href
+              .slice(3)
+              .split(",")
+              .map(Number)
+              .filter((index) => Number.isInteger(index) && segments?.[index]);
+            if (indexes.length && segments) {
+              setEvidence({
+                title: link.getAttribute("data-label") || "Source passages",
+                passages: indexes.map((index) => ({ index, segment: segments[index]! })),
+              });
+              return;
+            }
+          }
+          if (href.startsWith("#t=")) onSeek(Number(href.slice(3)));
         }}
+      />
+      <SourcePassageDialog
+        title={evidence?.title}
+        passages={evidence?.passages ?? []}
+        onClose={() => setEvidence(null)}
+        onSeek={onSeek}
       />
       <div className="absolute bottom-2 right-2 flex gap-1 rounded-md border bg-background/90 p-0.5 shadow-sm backdrop-blur">
         <Button variant="ghost" size="icon" className="h-8 w-8" aria-label="Zoom in" onClick={() => void markmapRef.current?.rescale(1.25)}>

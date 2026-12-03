@@ -73,7 +73,7 @@ Who is talking (as far as the transcript reveals) and what the conversation is a
 The main questions and the substance of each answer.
 
 ## Notable quotes
-Up to five short verbatim quotes, each with its speaker and timestamp.
+Up to five short verbatim quotes, each with its speaker and citation.
 
 ## Insights
 What a reader should take away from the conversation.`,
@@ -82,7 +82,7 @@ What a reader should take away from the conversation.`,
     id: "builtin:actions",
     name: "Action items",
     builtin: true,
-    prompt: `List every task, commitment, follow-up, and deadline mentioned, as a Markdown checklist (\`- [ ] task — owner, due date [timestamp]\`), grouped by owner when owners are known. Leave out owner or date when nobody stated them. If nothing actionable was said, say so in one sentence.`,
+    prompt: `List every task, commitment, follow-up, and deadline mentioned, as a Markdown checklist (\`- [ ] task — owner, due date [#index]\`), grouped by owner when owners are known. Leave out owner or date when nobody stated them. If nothing actionable was said, say so in one sentence.`,
   },
   {
     id: "builtin:brief",

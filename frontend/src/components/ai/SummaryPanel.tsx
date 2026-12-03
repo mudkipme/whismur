@@ -3,9 +3,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Copy, Download, Loader2, MoreHorizontal, Plus, Sparkles, Square, Trash2 } from "lucide-react";
 
-import { ApiError, cancelSummary, deleteSummary, listSummaries, type Summary, type Task } from "@/api";
+import { ApiError, cancelSummary, deleteSummary, listSummaries, type Segment, type Summary, type Task } from "@/api";
 import { NewSummaryDialog } from "@/components/ai/NewSummaryDialog";
-import { SummaryMarkdown } from "@/components/ai/SummaryMarkdown";
+import { stripCitationLinks, SummaryMarkdown } from "@/components/ai/SummaryMarkdown";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,7 +35,7 @@ function SummaryActions({ summary, task }: { summary: Summary; task: Task }) {
   const remove = useMutation({ mutationFn: () => deleteSummary(summary.id), onError: errorToast("Delete failed") });
 
   function download() {
-    const url = URL.createObjectURL(new Blob([summary.content], { type: "text/markdown" }));
+    const url = URL.createObjectURL(new Blob([stripCitationLinks(summary.content)], { type: "text/markdown" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = `${task.title} - ${summary.template_name}.md`;
@@ -56,7 +56,7 @@ function SummaryActions({ summary, task }: { summary: Summary; task: Task }) {
             <>
               <DropdownMenuItem
                 onSelect={() =>
-                  void navigator.clipboard?.writeText(summary.content).then(
+                  void navigator.clipboard?.writeText(stripCitationLinks(summary.content)).then(
                     () => toast.success("Summary copied"),
                     () => toast.error("Copy failed"),
                   )
@@ -88,11 +88,13 @@ function SummaryActions({ summary, task }: { summary: Summary; task: Task }) {
 
 export function SummaryPanel({
   task,
+  segments,
   selectedId,
   onSelect,
   onSeek,
 }: {
   task: Task;
+  segments: Segment[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onSeek: (time: number) => void;
@@ -173,7 +175,7 @@ export function SummaryPanel({
       ) : null}
       {summary.status === "cancelled" ? <p className="text-sm text-muted-foreground">Stopped before it finished.</p> : null}
 
-      {summary.content ? <SummaryMarkdown content={summary.content} onSeek={onSeek} /> : null}
+      {summary.content ? <SummaryMarkdown content={summary.content} segments={segments} onSeek={onSeek} /> : null}
       {dialog}
     </div>
   );

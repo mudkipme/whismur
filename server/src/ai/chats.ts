@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { HTTPException } from "hono/http-exception";
-import type { AssistantMessage, Message, ToolCall, UserMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
 import {
   type ConversationId,
   ConversationBusy,
@@ -9,10 +9,19 @@ import {
   type Submission,
   type SubmissionId,
 } from "@earendil-works/pi-durable";
-import type { Chat, ChatInput, ChatMessage } from "@whismur/shared";
+import type { Chat, ChatInput, ChatMessage, Segment } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { EventHub } from "../events";
 import { type AgentRuntime, ctx, type LiveProgress, messageText } from "./agent";
+import {
+  CITATION_REPAIR_PREFIX,
+  isRealUserEntry,
+  rangeCount,
+  resolveStreamingCitations,
+  USER_ENTRY_KIND,
+  userEntryText,
+  validateAndResolveCitations,
+} from "./evidence";
 import type { AiProviders } from "./providers";
 import { describeCall } from "./transcript-tools";
 
@@ -35,33 +44,39 @@ interface ChatRow {
 
 type ChatUpdate = Partial<Pick<ChatRow, "provider" | "model" | "submission_id" | "error">>;
 
-function userText(message: UserMessage): string {
-  return typeof message.content === "string"
-    ? message.content
-    : message.content.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
-}
-
 /** Turn a conversation's history into questions and answers, folding tool rounds into their answer. */
-function toMessages(entries: EntryRecord[]): ChatMessage[] {
+function toMessages(entries: EntryRecord[], segments: readonly Segment[], rejected: ReadonlySet<number>): ChatMessage[] {
   const messages: ChatMessage[] = [];
   for (const entry of entries) {
-    for (const message of (entry.model ?? []) as Message[]) {
-      if (entry.kind === "pi.user" && message.role === "user") {
-        messages.push({ id: entry.id, role: "user", text: userText(message), steps: [] });
-      } else if (entry.kind === "pi.assistant" && message.role === "assistant") {
-        let answer = messages.at(-1);
-        if (answer?.role !== "assistant") {
-          answer = { id: entry.id, role: "assistant", text: "", steps: [] };
-          messages.push(answer);
-        }
-        const calls = message.content.filter((block): block is ToolCall => block.type === "toolCall");
-        answer.steps.push(...calls.map((call) => describeCall(call, "past")));
-        const text = messageText(message as AssistantMessage);
-        if (text) answer.text = text;
+    if (isRealUserEntry(entry)) {
+      const text = userEntryText(entry);
+      if (text !== null) messages.push({ id: entry.id, role: "user", text, steps: [] });
+      continue;
+    }
+    if (entry.kind === "pi.user") {
+      // Internal `onYield` continuation: if it was a citation repair, drop the invalid draft text.
+      const text = userEntryText(entry) ?? "";
+      if (text.startsWith(CITATION_REPAIR_PREFIX)) {
+        const last = messages.at(-1);
+        if (last?.role === "assistant") last.text = "";
       }
+      continue;
+    }
+    if (entry.kind !== "pi.assistant" || rejected.has(entry.id)) continue;
+    for (const message of (entry.model ?? []) as Message[]) {
+      if (message.role !== "assistant") continue;
+      let answer = messages.at(-1);
+      if (answer?.role !== "assistant") {
+        answer = { id: entry.id, role: "assistant", text: "", steps: [] };
+        messages.push(answer);
+      }
+      const calls = message.content.filter((block): block is ToolCall => block.type === "toolCall");
+      answer.steps.push(...calls.map((call) => describeCall(call, "past")));
+      const text = messageText(message as AssistantMessage);
+      if (text) answer.text = resolveStreamingCitations(text, segments);
     }
   }
-  return messages;
+  return messages.filter((message) => message.role === "user" || Boolean(message.text) || message.steps.length > 0);
 }
 
 /**
@@ -98,6 +113,7 @@ export class ChatService {
   private serialize(row: ChatRow): Chat {
     const busy = row.submission_id !== null;
     const live = busy ? this.live.get(row.id) : undefined;
+    const draft = live?.text ? resolveStreamingCitations(live.text, this.store.segments(row.task_id)) : "";
     return {
       id: row.id,
       task_id: row.task_id,
@@ -106,7 +122,7 @@ export class ChatService {
       model: row.model,
       busy,
       activity: live?.activity ?? (busy ? "Thinking" : null),
-      draft: live?.text ?? "",
+      draft,
       error: row.error,
       created_at: row.created_at,
       updated_at: row.updated_at,
@@ -179,7 +195,10 @@ export class ChatService {
     }
     let submission: Submission;
     try {
-      submission = await conversation.submit({ type: "input", content: input.text, whenBusy: "reject" }, ctx);
+      submission = await conversation.submit(
+        { type: "input", content: input.text, whenBusy: "reject", entry: { kind: USER_ENTRY_KIND } },
+        ctx,
+      );
     } catch (error) {
       if (error instanceof ConversationBusy) throw new HTTPException(409, { message: "Wait for the answer, or stop it." });
       throw error;
@@ -205,7 +224,25 @@ export class ChatService {
         if (current?.submission_id === submissionId) this.publish(current);
       });
       if (!settled) this.settle(id, "The question was lost. Ask it again.");
-      else if (settled.status === "done" || settled.reason === "aborted") this.settle(id, null);
+      else if (settled.status === "done") {
+        const segments = this.store.segments(row.task_id);
+        if (settled.answer !== undefined && segments.length > 0) {
+          const ledger = await this.agent.reads(conversationId);
+          if (rangeCount(ledger.read) === 0) {
+            await this.agent.rejectEntry(conversationId, settled.answer);
+            this.settle(id, "The model answered without reading the transcript. Try asking again.");
+            return;
+          }
+          const raw = await this.agent.answer(conversationId, settled);
+          const validation = validateAndResolveCitations(raw, segments, ledger.inspected);
+          if (!validation.ok) {
+            await this.agent.rejectEntry(conversationId, settled.answer);
+            this.settle(id, "The model returned citations that could not be verified. Try asking again.");
+            return;
+          }
+        }
+        this.settle(id, null);
+      } else if (settled.reason === "aborted") this.settle(id, null);
       else this.settle(id, await this.agent.failure(conversationId, settled));
     } catch (error) {
       if (!this.closing) this.settle(id, error instanceof Error ? error.message : String(error));
@@ -230,7 +267,9 @@ export class ChatService {
       entries.push(...page.items);
       cursor = page.next;
     } while (cursor);
-    return toMessages(entries);
+    const segments = this.store.segments(row.task_id);
+    const ledger = await this.agent.reads(row.conversation_id);
+    return toMessages(entries, segments, new Set(ledger.rejectedEntries));
   }
 
   /** Continue tracking chats that were answering when the server stopped. */

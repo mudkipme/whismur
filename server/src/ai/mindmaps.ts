@@ -63,7 +63,7 @@ export class MindmapService {
 
   private serialize(row: MindmapRow): Mindmap {
     const live = row.status === "running" ? this.live.get(row.id) : undefined;
-    const drafting = live?.call?.name === WRITE_MINDMAP ? toMindmap(live.call.arguments) : null;
+    const drafting = live?.call?.name === WRITE_MINDMAP ? toMindmap(live.call.arguments, this.store.segments(row.task_id)) : null;
     return {
       id: row.id,
       task_id: row.task_id,

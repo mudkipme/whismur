@@ -256,13 +256,13 @@ export default function TranscriptionPage() {
           )}
         </TabsContent>
         <TabsContent value="summary" className="mt-4">
-          <SummaryPanel task={task} selectedId={params.get("summary")} onSelect={selectSummary} onSeek={seek} />
+          <SummaryPanel task={task} segments={segments} selectedId={params.get("summary")} onSelect={selectSummary} onSeek={seek} />
         </TabsContent>
         <TabsContent value="mindmap" className="mt-4">
-          <MindmapPanel task={task} selectedId={params.get("mindmap")} onSelect={selectMindmap} onSeek={seek} />
+          <MindmapPanel task={task} segments={segments} selectedId={params.get("mindmap")} onSelect={selectMindmap} onSeek={seek} />
         </TabsContent>
         <TabsContent value="ask" className="mt-4">
-          <ChatPanel task={task} selectedId={params.get("chat")} onSelect={selectChat} onSeek={seek} />
+          <ChatPanel task={task} segments={segments} selectedId={params.get("chat")} onSelect={selectChat} onSeek={seek} />
         </TabsContent>
       </Tabs>
     </div>

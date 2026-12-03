@@ -13,6 +13,7 @@ import {
   listMindmaps,
   type Mindmap,
   type MindmapNode,
+  type Segment,
   type Task,
 } from "@/api";
 import { ModelPicker, modelKey, remember, remembered } from "@/components/ai/ModelPicker";
@@ -174,11 +175,13 @@ const spinner = (text: string) => (
 
 export function MindmapPanel({
   task,
+  segments,
   selectedId,
   onSelect,
   onSeek,
 }: {
   task: Task;
+  segments: Segment[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onSeek: (time: number) => void;
@@ -250,7 +253,7 @@ export function MindmapPanel({
 
       {mindmap.root ? (
         <Suspense fallback={spinner("Loading…")}>
-          <MindmapView root={mindmap.root} live={mindmap.status === "running"} onSeek={onSeek} />
+          <MindmapView root={mindmap.root} segments={segments} live={mindmap.status === "running"} onSeek={onSeek} />
         </Suspense>
       ) : null}
       {dialog}

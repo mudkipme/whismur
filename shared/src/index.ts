@@ -197,6 +197,8 @@ export type MindmapNode = {
   label: string;
   /** Seconds into the recording where this comes up. */
   time: number | null;
+  /** Verified 0-based segment indexes supporting this node. */
+  segments?: number[];
   children: MindmapNode[];
 };
 

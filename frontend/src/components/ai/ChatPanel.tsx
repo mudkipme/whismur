@@ -15,6 +15,7 @@ import {
   stopChat,
   type Chat,
   type ChatMessage,
+  type Segment,
   type Task,
 } from "@/api";
 import { ModelPicker, modelKey, remember, remembered } from "@/components/ai/ModelPicker";
@@ -64,12 +65,12 @@ function UserBubble({ text }: { text: string }) {
   );
 }
 
-function Message({ message, onSeek }: { message: ChatMessage; onSeek: (time: number) => void }) {
+function Message({ message, segments, onSeek }: { message: ChatMessage; segments: Segment[]; onSeek: (time: number) => void }) {
   if (message.role === "user") return <UserBubble text={message.text} />;
   return (
     <div className="space-y-2">
       <Steps steps={message.steps} />
-      {message.text ? <SummaryMarkdown content={message.text} onSeek={onSeek} /> : null}
+      {message.text ? <SummaryMarkdown content={message.text} segments={segments} onSeek={onSeek} /> : null}
     </div>
   );
 }
@@ -104,11 +105,13 @@ function ChatActions({ chat, onDeleted }: { chat: Chat; onDeleted: () => void })
 
 export function ChatPanel({
   task,
+  segments,
   selectedId,
   onSelect,
   onSeek,
 }: {
   task: Task;
+  segments: Segment[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onSeek: (time: number) => void;
@@ -264,12 +267,12 @@ export function ChatPanel({
         {messages.isError ? <p className="text-center text-sm text-destructive">Failed to load the messages.</p> : null}
 
         {history.map((message) => (
-          <Message key={message.id} message={message} onSeek={onSeek} />
+          <Message key={message.id} message={message} segments={segments} onSeek={onSeek} />
         ))}
         {pending ? <UserBubble text={pending} /> : null}
 
-        {chat?.busy && chat.draft ? <SummaryMarkdown content={chat.draft} onSeek={onSeek} /> : null}
-        {settling ? <SummaryMarkdown content={settling} onSeek={onSeek} /> : null}
+        {chat?.busy && chat.draft ? <SummaryMarkdown content={chat.draft} segments={segments} onSeek={onSeek} /> : null}
+        {settling ? <SummaryMarkdown content={settling} segments={segments} onSeek={onSeek} /> : null}
         {chat?.busy || pending ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 shrink-0 animate-spin" />

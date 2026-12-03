@@ -18,9 +18,10 @@ import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import type { SummaryUsage } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { AiProviders } from "./providers";
-import { MindmapGuide } from "./mindmap-tool";
+import { mindmapExtension } from "./mindmap-tool";
 import { BunSqliteDatabase } from "./sqlite";
-import { ChatGuide, describeCall, formatTime, SummaryGuide, transcriptExtension } from "./transcript-tools";
+import { TranscriptReadDoc, type TranscriptReadState } from "./evidence";
+import { chatExtension, describeCall, formatTime, summaryExtension, transcriptExtension, type TranscriptSource } from "./transcript-tools";
 
 export { ctx };
 
@@ -100,7 +101,7 @@ export class AgentRuntime {
         .get(conversationId)?.task_id ?? null;
 
     let runtime: AgentRuntime | undefined;
-    const transcript = transcriptExtension({
+    const source: TranscriptSource = {
       segments: (id) => {
         const taskId = taskFor(id);
         return taskId ? store.segments(taskId) : null;
@@ -109,9 +110,13 @@ export class AgentRuntime {
         const taskId = taskFor(id);
         return taskId && runtime ? runtime.facts(taskId) : null;
       },
-    });
+    };
+    const transcript = transcriptExtension(source);
+    const summaryGuide = summaryExtension(source);
+    const chatGuide = chatExtension(source);
+    const mindmapGuide = mindmapExtension(source);
     const registry = createRegistry();
-    for (const extension of [transcript, SummaryGuide, ChatGuide, MindmapGuide]) registry.install(extension);
+    for (const extension of [transcript, summaryGuide, chatGuide, mindmapGuide]) registry.install(extension);
 
     const storage = await SqliteStorage.open(BunSqliteDatabase.open(join(dataDir, "agent.db")));
     const harness = await Harness.open(
@@ -125,7 +130,7 @@ export class AgentRuntime {
       },
       ctx,
     );
-    runtime = new AgentRuntime(harness, [transcript, SummaryGuide], [transcript, ChatGuide], [transcript, MindmapGuide], db, store);
+    runtime = new AgentRuntime(harness, [transcript, summaryGuide], [transcript, chatGuide], [transcript, mindmapGuide], db, store);
     return runtime;
   }
 
@@ -234,6 +239,20 @@ export class AgentRuntime {
       cursor = page.next;
     } while (cursor);
     return undefined;
+  }
+
+  async reads(conversationId: ConversationId): Promise<TranscriptReadState> {
+    const state = await this.harness.snapshot(TranscriptReadDoc, conversationId, ctx).catch(() => undefined);
+    return state
+      ? { read: [...state.read], inspected: [...state.inspected], rejectedEntries: [...state.rejectedEntries] }
+      : { read: [], inspected: [], rejectedEntries: [] };
+  }
+
+  async rejectEntry(conversationId: ConversationId, entryId: number): Promise<void> {
+    await this.harness.commit(async (tx) => {
+      const doc = await tx.doc(TranscriptReadDoc, conversationId);
+      if (!doc.rejectedEntries.includes(entryId)) doc.rejectedEntries.push(entryId);
+    }, ctx);
   }
 
   async abort(conversationId: ConversationId): Promise<void> {
