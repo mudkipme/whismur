@@ -46,6 +46,6 @@ export default defineConfig({
     socialLinks: [{ icon: "github", link: repo }],
     editLink: { pattern: `${repo}/edit/main/docs/:path`, text: "Edit this page on GitHub" },
     search: { provider: "local" },
-    footer: { message: "Released under the MIT License." },
+    footer: { copyright: "Copyright © Mudkip" },
   },
 });

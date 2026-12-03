@@ -32,9 +32,7 @@ html:not(.dark) .dark-only {
 }
 
 .home-screenshot {
-  max-width: 1152px;
-  margin: 0 auto;
-  padding: 0 24px 64px;
+  padding: 48px 0 64px;
 }
 
 .home-screenshot img {
@@ -42,12 +40,6 @@ html:not(.dark) .dark-only {
   border: 1px solid var(--vp-c-divider);
   border-radius: 12px;
   box-shadow: 0 16px 48px rgba(0, 0, 0, 0.12);
-}
-
-@media (min-width: 640px) {
-  .home-screenshot {
-    padding: 0 48px 64px;
-  }
 }
 
 .ios-screenshots {
@@ -67,22 +59,18 @@ html:not(.dark) .dark-only {
 }
 
 .home-ios {
-  max-width: 1152px;
-  margin: 0 auto;
-  padding: 0 24px 72px;
+  border-top: 1px solid var(--vp-c-divider);
+  padding: 24px 0 72px;
 }
 
 .home-ios-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px 24px;
   margin-bottom: 24px;
 }
 
 .home-ios h2 {
   margin: 0 0 8px;
+  border-top: none;
+  padding-top: 0;
   font-size: 28px;
   line-height: 1.25;
   font-weight: 700;
@@ -101,36 +89,14 @@ html:not(.dark) .dark-only {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+  margin-top: 16px;
 }
 
-.home-ios-btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 8px 18px;
-  border-radius: 20px;
-  font-size: 14px;
-  font-weight: 600;
+.vp-doc .home-ios-actions .VPButton {
+  padding-block: 7px;
+  line-height: 24px;
   text-decoration: none;
-  transition: background-color 0.2s, border-color 0.2s;
-}
-
-.home-ios-btn.primary {
-  background: var(--vp-c-brand-3);
-  color: var(--vp-c-white);
-}
-
-.home-ios-btn.primary:hover {
-  background: var(--vp-c-brand-2);
-}
-
-.home-ios-btn.secondary {
-  border: 1px solid var(--vp-c-divider);
-  color: var(--vp-c-text-1);
-  background: var(--vp-c-bg-soft);
-}
-
-.home-ios-btn.secondary:hover {
-  border-color: var(--vp-c-brand-1);
+  white-space: normal;
 }
 
 .home-ios-grid {
@@ -148,6 +114,6 @@ html:not(.dark) .dark-only {
 
 @media (min-width: 640px) {
   .home-ios {
-    padding: 0 48px 96px;
+    padding-bottom: 96px;
   }
 }

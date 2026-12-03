@@ -41,7 +41,7 @@ features:
 ---
 
 <script setup>
-import { withBase } from "vitepress";
+import { VPButton } from "vitepress/theme";
 </script>
 
 <div class="home-screenshot">
@@ -56,8 +56,8 @@ import { withBase } from "vitepress";
       <p>Record anywhere, share directly from Apple Voice Memos, and transcribe 100% on device with Apple Speech—no server or subscription needed. Requires iOS / iPadOS 26.0 or later.</p>
     </div>
     <div class="home-ios-actions">
-      <a class="home-ios-btn primary" href="https://testflight.apple.com/join/Sr8vSe5b" target="_blank" rel="noreferrer">Join TestFlight beta</a>
-      <a class="home-ios-btn secondary" :href="withBase('/guide/ios')">Explore iOS app &amp; Web comparison</a>
+      <VPButton theme="brand" text="Join TestFlight beta" href="https://testflight.apple.com/join/Sr8vSe5b" />
+      <VPButton theme="alt" text="Explore iOS app &amp; Web comparison" href="/guide/ios" />
     </div>
   </div>
   <div class="home-ios-grid">
