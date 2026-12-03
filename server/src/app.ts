@@ -11,10 +11,11 @@ import { SqliteCredentialStore } from "./ai/credentials";
 import { AgentRuntime } from "./ai/agent";
 import { ChatService } from "./ai/chats";
 import { LoginManager } from "./ai/logins";
+import { MindmapService } from "./ai/mindmaps";
 import { AiProviders } from "./ai/providers";
 import { SummaryService } from "./ai/summaries";
 import { TemplateStore } from "./ai/templates";
-import { aiRoutes, chatRoutes, summaryRoutes } from "./routes/ai";
+import { aiRoutes, chatRoutes, mindmapRoutes, summaryRoutes } from "./routes/ai";
 import { taskRoutes } from "./routes/tasks";
 
 export interface AppOptions {
@@ -34,6 +35,7 @@ export interface Services {
   templates: TemplateStore;
   summaries: SummaryService;
   chats: ChatService;
+  mindmaps: MindmapService;
 }
 
 const SSE_PING_MS = 15_000;
@@ -54,6 +56,7 @@ export async function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
   const agent = await AgentRuntime.open({ db, store, providers, dataDir });
   const summaries = new SummaryService(db, store, templates, providers, hub, agent);
   const chats = new ChatService(db, store, providers, hub, agent);
+  const mindmaps = new MindmapService(db, store, providers, hub, agent);
   let closing = false;
   // A resumed run needs its model, and custom endpoints list theirs asynchronously.
   void providers.ready.then(() => {
@@ -61,8 +64,9 @@ export async function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
     agent.harness.resume();
     summaries.resume();
     chats.resume();
+    mindmaps.resume();
   });
-  const services: Services = { store, engine, pipeline, hub, mediaDir, providers, logins, templates, summaries, chats };
+  const services: Services = { store, engine, pipeline, hub, mediaDir, providers, logins, templates, summaries, chats, mindmaps };
 
   const app = new Hono();
 
@@ -87,6 +91,7 @@ export async function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
   app.route("/api/ai", aiRoutes(services));
   app.route("/api", summaryRoutes(services));
   app.route("/api", chatRoutes(services));
+  app.route("/api", mindmapRoutes(services));
 
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {
@@ -142,6 +147,7 @@ export async function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
       closing = true;
       summaries.close();
       chats.close();
+      mindmaps.close();
       await agent.close();
       db.close();
     },

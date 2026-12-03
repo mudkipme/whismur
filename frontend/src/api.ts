@@ -7,12 +7,14 @@ import type {
   Chat,
   ChatInput,
   ChatMessage,
+  CreateMindmap,
   CreateSummary,
   CreateUrlTask,
   CustomProviderInput,
   ExportFormat,
   GpuInfo,
   Message,
+  Mindmap,
   ModelInfo,
   Segment,
   Summary,
@@ -122,6 +124,24 @@ export function cancelSummary(id: string): Promise<Message> {
 
 export function deleteSummary(id: string): Promise<Message> {
   return request<Message>(`/api/summaries/${id}`, { method: "DELETE" });
+}
+
+// --- Mind maps ----------------------------------------------------------------
+
+export function listMindmaps(taskId: string): Promise<Mindmap[]> {
+  return request<Mindmap[]>(`/api/tasks/${taskId}/mindmaps`);
+}
+
+export function createMindmap(taskId: string, input: CreateMindmap): Promise<Mindmap> {
+  return request<Mindmap>(`/api/tasks/${taskId}/mindmaps`, json("POST", input));
+}
+
+export function cancelMindmap(id: string): Promise<Message> {
+  return request<Message>(`/api/mindmaps/${id}/cancel`, { method: "POST" });
+}
+
+export function deleteMindmap(id: string): Promise<Message> {
+  return request<Message>(`/api/mindmaps/${id}`, { method: "DELETE" });
 }
 
 // --- Ask AI -------------------------------------------------------------------

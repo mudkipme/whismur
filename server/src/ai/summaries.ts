@@ -4,11 +4,9 @@ import type { ConversationId, SubmissionId } from "@earendil-works/pi-durable";
 import type { CreateSummary, Summary, SummaryStatus, SummaryUsage } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { EventHub } from "../events";
-import { type AgentRuntime, ctx, type LiveProgress, liveProgress } from "./agent";
+import { type AgentRuntime, ctx, type LiveProgress } from "./agent";
 import type { AiProviders } from "./providers";
 import type { TemplateStore } from "./templates";
-
-const PUBLISH_INTERVAL_MS = 150;
 
 interface SummaryRow {
   id: string;
@@ -142,25 +140,13 @@ export class SummaryService {
     const { id, conversation_id: conversationId, submission_id: submissionId } = row;
     if (!conversationId || !submissionId || this.running.has(id)) return;
     this.running.add(id);
-    const submission = await this.agent.harness.submission(submissionId, ctx).catch(() => undefined);
-    if (!submission) {
-      this.running.delete(id);
-      this.fail(id, "The summary was lost. Generate it again.");
-      return;
-    }
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stopWatching = await this.agent.watch(conversationId, (live) => {
-      this.live.set(id, liveProgress(live, this.live.get(id)));
-      timer ??= setTimeout(() => {
-        timer = undefined;
+    try {
+      const settled = await this.agent.follow(conversationId, submissionId, (progress) => {
+        this.live.set(id, progress);
         const current = this.db.query<SummaryRow, [string]>("SELECT * FROM summaries WHERE id = ?").get(id);
         if (current?.status === "running") this.publish(current);
-      }, PUBLISH_INTERVAL_MS);
-    });
-
-    try {
-      const settled = await submission.wait(ctx);
+      });
+      if (!settled) return this.fail(id, "The summary was lost. Generate it again.");
       const usage = await this.agent.usage(conversationId);
       if (settled.status === "done") {
         const content = await this.agent.answer(conversationId, settled);
@@ -171,11 +157,8 @@ export class SummaryService {
         this.finish(id, { status: "failed", error: await this.agent.failure(conversationId, settled), usage });
       }
     } catch (error) {
-      // The Harness closed (shutdown); a restart resumes the run.
       if (!this.closing) this.fail(id, error instanceof Error ? error.message : String(error));
     } finally {
-      clearTimeout(timer);
-      await stopWatching();
       this.running.delete(id);
     }
   }

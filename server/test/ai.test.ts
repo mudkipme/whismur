@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
-import type { AiLogin, Chat, ChatMessage, Segment, Summary, SummaryTemplate } from "@whismur/shared";
+import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type JsonObject, type TranscriptContext } from "@earendil-works/pi-ai";
+import type { AiLogin, Chat, ChatMessage, Mindmap, Segment, Summary, SummaryTemplate } from "@whismur/shared";
 import { createApp } from "../src/app";
 import { readTranscript, searchTranscript } from "../src/ai/transcript-tools";
 
@@ -60,6 +60,15 @@ async function waitForSummary(taskId: string, done: (s: Summary) => boolean): Pr
     await Bun.sleep(25);
   }
   throw new Error("summary did not settle");
+}
+
+async function waitForMindmap(taskId: string): Promise<Mindmap> {
+  for (let i = 0; i < 200; i++) {
+    const [mindmap] = (await (await request(`/api/tasks/${taskId}/mindmaps`)).json()) as Mindmap[];
+    if (mindmap && mindmap.status !== "running") return mindmap;
+    await Bun.sleep(25);
+  }
+  throw new Error("mind map did not settle");
 }
 
 async function waitForChat(id: string, taskId: string): Promise<Chat> {
@@ -266,4 +275,54 @@ test("a busy chat refuses new questions until stopped, and records model errors"
 
   expect((await request(`/api/chats/${chat.id}`, { method: "DELETE" })).status).toBe(200);
   expect(await (await request(`/api/tasks/${taskId}/chats`)).json()).toEqual([]);
+});
+
+const MAP: JsonObject = {
+  title: "  Weekly   standup ",
+  topics: [
+    {
+      label: "Budget",
+      time: "[2:48]",
+      points: [{ label: "Ship the review on Friday", time: "2:48–2:51", details: [{ label: "Owner: Speaker 1" }] }],
+    },
+    { label: "", points: [] },
+    { label: "Wrap-up", time: "1:04:56", points: [] },
+  ],
+};
+
+test("a mind map is written through its tool and ends the run", async () => {
+  const taskId = completedTask();
+  faux.setResponses([
+    fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 0 }), fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("read_transcript", { offset: 60 })], {
+      stopReason: "toolUse",
+    }),
+    fauxAssistantMessage([fauxToolCall("write_mindmap", { title: "Standup", topics: [] })], { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxToolCall("write_mindmap", MAP)], { stopReason: "toolUse" }),
+  ]);
+
+  const response = await request(`/api/tasks/${taskId}/mindmaps`, send("POST", { provider: "faux", model: faux.getModel().id }));
+  expect(response.status).toBe(201);
+  const mindmap = await waitForMindmap(taskId);
+  expect(mindmap).toMatchObject({ status: "completed", error: null, activity: null });
+  expect(mindmap.root).toEqual({
+    label: "Weekly standup",
+    time: null,
+    children: [
+      {
+        label: "Budget",
+        time: 168,
+        children: [{ label: "Ship the review on Friday", time: 168, children: [{ label: "Owner: Speaker 1", time: null, children: [] }] }],
+      },
+      { label: "Wrap-up", time: 3896, children: [] },
+    ],
+  });
+  expect(faux.getPendingResponseCount()).toBe(0);
+  expect(faux.state.callCount).toBe(3);
+});
+
+test("a mind map fails when the model answers in text instead", async () => {
+  const taskId = completedTask();
+  faux.setResponses([fauxAssistantMessage("Here is a mind map: …")]);
+  await request(`/api/tasks/${taskId}/mindmaps`, send("POST", { provider: "faux", model: faux.getModel().id }));
+  expect(await waitForMindmap(taskId)).toMatchObject({ status: "failed", root: null, error: "The model did not draw a mind map." });
 });

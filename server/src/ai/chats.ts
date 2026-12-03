@@ -12,11 +12,10 @@ import {
 import type { Chat, ChatInput, ChatMessage } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { EventHub } from "../events";
-import { type AgentRuntime, ctx, type LiveProgress, liveProgress, messageText } from "./agent";
+import { type AgentRuntime, ctx, type LiveProgress, messageText } from "./agent";
 import type { AiProviders } from "./providers";
 import { describeCall } from "./transcript-tools";
 
-const PUBLISH_INTERVAL_MS = 150;
 const TITLE_LENGTH = 80;
 const MAX_QUESTION_LENGTH = 10_000;
 const PLACEMENT_WAIT_MS = 2_000;
@@ -199,33 +198,18 @@ export class ChatService {
     const { id, conversation_id: conversationId, submission_id: submissionId } = row;
     if (submissionId === null || this.running.has(id)) return;
     this.running.add(id);
-    const submission = await this.agent.harness.submission(submissionId, ctx).catch(() => undefined);
-    if (!submission) {
-      this.running.delete(id);
-      this.settle(id, "The question was lost. Ask it again.");
-      return;
-    }
-
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const stopWatching = await this.agent.watch(conversationId, (live) => {
-      this.live.set(id, liveProgress(live, this.live.get(id)));
-      timer ??= setTimeout(() => {
-        timer = undefined;
+    try {
+      const settled = await this.agent.follow(conversationId, submissionId, (progress) => {
+        this.live.set(id, progress);
         const current = this.db.query<ChatRow, [string]>("SELECT * FROM chats WHERE id = ?").get(id);
         if (current?.submission_id === submissionId) this.publish(current);
-      }, PUBLISH_INTERVAL_MS);
-    });
-
-    try {
-      const settled = await submission.wait(ctx);
-      if (settled.status === "done" || settled.reason === "aborted") this.settle(id, null);
+      });
+      if (!settled) this.settle(id, "The question was lost. Ask it again.");
+      else if (settled.status === "done" || settled.reason === "aborted") this.settle(id, null);
       else this.settle(id, await this.agent.failure(conversationId, settled));
     } catch (error) {
-      // The Harness closed (shutdown); a restart resumes the run.
       if (!this.closing) this.settle(id, error instanceof Error ? error.message : String(error));
     } finally {
-      clearTimeout(timer);
-      await stopWatching();
       this.running.delete(id);
     }
   }

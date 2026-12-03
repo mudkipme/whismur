@@ -19,6 +19,8 @@ Qwen's precise timestamps use the shared **Qwen3 Forced Aligner 0.6B** download.
   provider [pi](https://github.com/earendil-works/pi) supports, through an API
   key or a subscription sign-in, and with local OpenAI-compatible servers.
   Timestamps in a summary jump to that moment in the audio.
+- 🧠 **Mind maps** of a transcription that you can pan, zoom and fold, with
+  timestamps that jump to the audio. Exportable as a Markdown outline.
 - 💬 **Ask AI**: chat about a transcription ("Which books did they mention?",
   "What's scheduled for tomorrow?") and ask follow-up questions.
 - 🌍 **Automatic language detection** (or force a language).
@@ -34,7 +36,7 @@ frontend/   React + Vite + TypeScript + Tailwind + shadcn/ui
 server/     Bun + Hono + bun:sqlite — the public API (port 8000)
               ├─ tasks, transcripts, stored audio, exports, SSE
               ├─ yt-dlp for URLs, ffmpeg to keep only the audio of videos
-              ├─ AI summaries and chats on pi-durable + pi-ai (agent.db)
+              ├─ AI summaries, mind maps and chats on pi-durable + pi-ai (agent.db)
               └─ serves the built frontend
 shared/     TypeScript API types used by server/ and frontend/
 engine/     Python (FastAPI) — internal GPU service (127.0.0.1:8001)
@@ -140,6 +142,10 @@ Served by the Bun server. Errors are JSON `{"detail": "..."}`.
 | POST   | `/api/tasks/{id}/summaries`       | Start one (`{"template_id", "provider", "model"}`) |
 | POST   | `/api/summaries/{id}/cancel`      | Stop a running summary                    |
 | DELETE | `/api/summaries/{id}`             | Delete a summary                          |
+| GET    | `/api/tasks/{id}/mindmaps`        | List a transcription's mind maps          |
+| POST   | `/api/tasks/{id}/mindmaps`        | Start one (`{"provider", "model"}`)       |
+| POST   | `/api/mindmaps/{id}/cancel`       | Stop a running mind map                   |
+| DELETE | `/api/mindmaps/{id}`              | Delete a mind map                         |
 | GET    | `/api/tasks/{id}/chats`           | List a transcription's Ask AI chats       |
 | POST   | `/api/tasks/{id}/chats`           | Start one with a question (`{"text", "provider", "model"}`) |
 | GET    | `/api/chats/{id}/messages`        | A chat's questions and answers            |
@@ -149,7 +155,7 @@ Served by the Bun server. Errors are JSON `{"detail": "..."}`.
 | GET    | `/api/ai/providers`               | AI providers and whether they are connected |
 | GET    | `/api/ai/models`                  | Models of connected providers             |
 | GET    | `/api/ai/templates`               | Built-in and custom templates (`POST`, `PUT`, `DELETE` to manage) |
-| GET    | `/api/events`                     | SSE stream of live task/model/summary/chat updates |
+| GET    | `/api/events`                     | SSE stream of live task/model/summary/mind map/chat updates |
 
 Task status moves through `preparing` (fetching the source and storing its
 audio), `queued`, `running`, then `completed`, `failed` or `cancelled`.
@@ -183,10 +189,10 @@ each recording. Speech the model cannot match to a voice is labeled
 `Unknown speaker`. The speaker detection pass processes the whole recording at
 once, so long recordings require more system memory.
 
-### AI summaries and Ask AI
+### AI summaries, mind maps and Ask AI
 
 Connect a provider under **AI → Providers**, then open a transcription's
-**Summary** tab, or its **Ask AI** tab to chat about it. Providers come from
+**Summary** or **Mind map** tab, or its **Ask AI** tab to chat about it. Providers come from
 [pi-ai](https://www.npmjs.com/package/@earendil-works/pi-ai): OpenAI,
 Anthropic, Google, OpenRouter, Bedrock, Groq, DeepSeek, xAI and many more.
 Sign in with an API key, or with a subscription (Claude Pro/Max, ChatGPT,
@@ -201,14 +207,16 @@ paste it into the sign-in dialog.
 
 The model reads the transcript through two tools rather than in one prompt.
 `read_transcript` takes an `offset` and a `limit` (default and maximum 30
-segments), and `search_transcript` finds segments by word or phrase. Summaries
-and chats run on [pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable).
-If the server restarts mid-answer, the summary or chat resumes where it stopped.
+segments), and `search_transcript` finds segments by word or phrase. A mind map
+is handed back through a `write_mindmap` tool call, whose JSON schema gives it
+a title, topics, points and details; the map draws itself as the model writes
+it. Summaries, mind maps and chats run on [pi-durable](https://www.npmjs.com/package/@earendil-works/pi-durable).
+If the server restarts mid-answer, the run resumes where it stopped.
 A chat keeps its earlier questions and answers in context, so follow-ups can
 refer back to them; you can switch models between questions.
 
 Credentials are stored unencrypted in `whismur.db`, and the conversations behind
-summaries and chats in `agent.db`, both in the data directory. Whismur has no login of its
+summaries, mind maps and chats in `agent.db`, both in the data directory. Whismur has no login of its
 own. Anyone who can reach it can use the connected providers, so don't expose
 it beyond a trusted network.
 

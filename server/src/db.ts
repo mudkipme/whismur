@@ -94,6 +94,25 @@ const MIGRATIONS = [
   CREATE INDEX chats_task ON chats (task_id, updated_at);
   CREATE UNIQUE INDEX chats_conversation ON chats (conversation_id);
   `,
+  `
+  CREATE TABLE mindmaps (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    conversation_id INTEGER,
+    submission_id INTEGER,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    status TEXT NOT NULL,
+    root TEXT,
+    error TEXT,
+    usage TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+  );
+  CREATE INDEX mindmaps_task ON mindmaps (task_id, created_at);
+  CREATE UNIQUE INDEX mindmaps_conversation ON mindmaps (conversation_id);
+  `,
 ];
 
 export function openDatabase(path: string): Database {

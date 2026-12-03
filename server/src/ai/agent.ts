@@ -1,25 +1,30 @@
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/chord/context";
-import type { AssistantMessage, ToolCall } from "@earendil-works/pi-ai";
+import type { AssistantMessage, Message, ToolCall } from "@earendil-works/pi-ai";
 import {
   type ConversationId,
   createRegistry,
+  type Cursor,
   type Extension,
   Harness,
   LiveDoc,
   type LiveState,
   type SettledSubmissionRecord,
+  type SubmissionId,
   UsageDoc,
 } from "@earendil-works/pi-durable";
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import type { SummaryUsage } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { AiProviders } from "./providers";
+import { MindmapGuide } from "./mindmap-tool";
 import { BunSqliteDatabase } from "./sqlite";
 import { ChatGuide, describeCall, formatTime, SummaryGuide, transcriptExtension } from "./transcript-tools";
 
 export { ctx };
+
+const PROGRESS_INTERVAL_MS = 150;
 
 const FAILURE_MESSAGES: Record<string, string> = {
   no_model: "The model is not available. Check that its provider is still connected.",
@@ -44,6 +49,8 @@ export interface LiveProgress {
   activity: string | null;
   /** The answer streaming in, once the model writes text rather than calling tools. */
   text: string;
+  /** The newest tool call the model wrote, with its arguments as far as they have streamed in. */
+  call?: ToolCall;
 }
 
 /** What a running conversation is doing, for a one-line status and a streamed answer. */
@@ -53,15 +60,15 @@ export function liveProgress(live: Readonly<LiveState>, previous?: LiveProgress)
   if (live.generation?.retry) return { activity: `Retrying: ${live.generation.retry.error}`, text: "" };
   if (live.tools?.length) {
     const details = live.tools.map((slot) => slot.details as { activity?: string } | undefined).filter((d) => d?.activity);
-    return { activity: details.at(-1)?.activity ?? previous?.activity ?? "Reading the transcript", text: "" };
+    return { activity: details.at(-1)?.activity ?? previous?.activity ?? "Reading the transcript", text: "", call: previous?.call };
   }
   if (message) {
     const calls = toolCalls(message);
-    if (calls.length) return { activity: describeCall(calls.at(-1)!, "present"), text: "" };
+    if (calls.length) return { activity: describeCall(calls.at(-1)!, "present"), text: "", call: calls.at(-1) };
     const text = messageText(message);
     return text ? { activity: "Writing", text } : { activity: "Thinking", text: "" };
   }
-  if (live.run) return { activity: previous?.activity ?? "Thinking", text: previous?.text ?? "" };
+  if (live.run) return { activity: previous?.activity ?? "Thinking", text: previous?.text ?? "", call: previous?.call };
   return { activity: null, text: "" };
 }
 
@@ -76,6 +83,8 @@ export class AgentRuntime {
     readonly summaryExtensions: Extension[],
     /** Extensions a chat conversation selects. */
     readonly chatExtensions: Extension[],
+    /** Extensions a mind map conversation selects. */
+    readonly mindmapExtensions: Extension[],
     private readonly db: Database,
     private readonly store: TaskStore,
   ) {}
@@ -83,10 +92,12 @@ export class AgentRuntime {
   static async open({ db, store, providers, dataDir }: { db: Database; store: TaskStore; providers: AiProviders; dataDir: string }) {
     const taskFor = (conversationId: ConversationId) =>
       db
-        .query<{ task_id: string }, [number, number]>(
-          "SELECT task_id FROM summaries WHERE conversation_id = ? UNION ALL SELECT task_id FROM chats WHERE conversation_id = ?",
+        .query<{ task_id: string }, [number]>(
+          `SELECT task_id FROM summaries WHERE conversation_id = ?1
+           UNION ALL SELECT task_id FROM chats WHERE conversation_id = ?1
+           UNION ALL SELECT task_id FROM mindmaps WHERE conversation_id = ?1`,
         )
-        .get(conversationId, conversationId)?.task_id ?? null;
+        .get(conversationId)?.task_id ?? null;
 
     let runtime: AgentRuntime | undefined;
     const transcript = transcriptExtension({
@@ -100,7 +111,7 @@ export class AgentRuntime {
       },
     });
     const registry = createRegistry();
-    for (const extension of [transcript, SummaryGuide, ChatGuide]) registry.install(extension);
+    for (const extension of [transcript, SummaryGuide, ChatGuide, MindmapGuide]) registry.install(extension);
 
     const storage = await SqliteStorage.open(BunSqliteDatabase.open(join(dataDir, "agent.db")));
     const harness = await Harness.open(
@@ -114,7 +125,7 @@ export class AgentRuntime {
       },
       ctx,
     );
-    runtime = new AgentRuntime(harness, [transcript, SummaryGuide], [transcript, ChatGuide], db, store);
+    runtime = new AgentRuntime(harness, [transcript, SummaryGuide], [transcript, ChatGuide], [transcript, MindmapGuide], db, store);
     return runtime;
   }
 
@@ -139,8 +150,7 @@ export class AgentRuntime {
       .join("\n");
   }
 
-  /** Watch a conversation's live state until the returned stop function is called. */
-  async watch(conversationId: ConversationId, onChange: (live: Readonly<LiveState>) => void): Promise<() => Promise<void>> {
+  private async watch(conversationId: ConversationId, onChange: (live: Readonly<LiveState>) => void): Promise<() => Promise<void>> {
     const watch = await this.harness.watchDoc(LiveDoc, conversationId, ctx).catch(() => undefined);
     if (!watch) return async () => undefined;
     onChange(watch.value);
@@ -150,6 +160,34 @@ export class AgentRuntime {
     return async () => {
       await watch.stop();
     };
+  }
+
+  /**
+   * Follow a submission until it settles, reporting what its run does at most every 150 ms. Resolves `undefined`
+   * when the submission no longer exists, and rejects when the Harness closes; a restart resumes the run.
+   */
+  async follow(
+    conversationId: ConversationId,
+    submissionId: SubmissionId,
+    onProgress: (progress: LiveProgress) => void,
+  ): Promise<SettledSubmissionRecord | undefined> {
+    const submission = await this.harness.submission(submissionId, ctx).catch(() => undefined);
+    if (!submission) return undefined;
+    let progress: LiveProgress | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stopWatching = await this.watch(conversationId, (live) => {
+      progress = liveProgress(live, progress);
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        onProgress(progress!);
+      }, PROGRESS_INTERVAL_MS);
+    });
+    try {
+      return await submission.wait(ctx);
+    } finally {
+      clearTimeout(timer);
+      await stopWatching();
+    }
   }
 
   async usage(conversationId: ConversationId): Promise<SummaryUsage | null> {
@@ -179,6 +217,23 @@ export class AgentRuntime {
     const conversation = await this.harness.conversation(conversationId, ctx);
     const page = await conversation?.entries({ minEntryId: settled.answer, maxEntryId: settled.answer }, 1, undefined, ctx);
     return messageText(page?.items[0]?.model?.[0] as AssistantMessage | undefined);
+  }
+
+  /** The newest successful result of a tool in a conversation. */
+  async toolResult(conversationId: ConversationId, toolName: string): Promise<Extract<Message, { role: "toolResult" }> | undefined> {
+    const conversation = await this.harness.conversation(conversationId, ctx);
+    if (!conversation) return undefined;
+    let cursor: Cursor | undefined;
+    do {
+      const page = await conversation.entries({}, 50, cursor, ctx);
+      for (const entry of page.items) {
+        if (entry.kind !== "pi.tool-result") continue;
+        const result = (entry.model as Message[] | undefined)?.find((message) => message.role === "toolResult");
+        if (result?.toolName === toolName && !result.isError) return result;
+      }
+      cursor = page.next;
+    } while (cursor);
+    return undefined;
   }
 
   async abort(conversationId: ConversationId): Promise<void> {

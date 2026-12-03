@@ -199,3 +199,29 @@
 .markdown .timestamp:hover {
   color: var(--foreground);
 }
+
+.mindmap .markmap {
+  --markmap-font: 400 14px/20px ui-sans-serif, system-ui, sans-serif;
+  --markmap-text-color: var(--foreground);
+  --markmap-circle-open-bg: var(--background);
+  --markmap-highlight-node-bg: var(--accent);
+  --markmap-max-width: 300px;
+}
+.mindmap .mindmap-time {
+  margin-left: 0.25em;
+  border-radius: 0.25rem;
+  background: var(--secondary);
+  padding: 0 0.3em;
+  font-family: ui-monospace, monospace;
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  text-decoration: none;
+}
+.mindmap .mindmap-time:hover {
+  color: var(--foreground);
+}
+.mindmap:fullscreen {
+  height: 100vh;
+  border-radius: 0;
+}

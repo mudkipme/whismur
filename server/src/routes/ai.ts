@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { AiAuthType, ChatInput, CreateSummary, CustomProviderInput, SummaryTemplateInput } from "@whismur/shared";
+import type { AiAuthType, ChatInput, CreateMindmap, CreateSummary, CustomProviderInput, SummaryTemplateInput } from "@whismur/shared";
 import type { Services } from "../app";
 
 async function body<T>(request: { json<J>(): Promise<J> }): Promise<Partial<T> | null> {
@@ -107,6 +107,25 @@ export function chatRoutes({ chats }: Services) {
   app.delete("/chats/:id", async (c) => {
     await chats.delete(c.req.param("id"));
     return c.json({ message: "Chat deleted" });
+  });
+
+  return app;
+}
+
+export function mindmapRoutes({ mindmaps }: Services) {
+  const app = new Hono();
+
+  app.get("/tasks/:id/mindmaps", (c) => c.json(mindmaps.list(c.req.param("id"))));
+  app.post("/tasks/:id/mindmaps", async (c) => c.json(await mindmaps.create(c.req.param("id"), await body<CreateMindmap>(c.req)), 201));
+
+  app.post("/mindmaps/:id/cancel", async (c) => {
+    await mindmaps.cancel(c.req.param("id"));
+    return c.json({ message: "Mind map cancelled" });
+  });
+
+  app.delete("/mindmaps/:id", async (c) => {
+    await mindmaps.delete(c.req.param("id"));
+    return c.json({ message: "Mind map deleted" });
   });
 
   return app;

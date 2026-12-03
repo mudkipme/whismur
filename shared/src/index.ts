@@ -193,6 +193,35 @@ export interface AiLogin {
   prompt: AiLoginPrompt | null;
 }
 
+export type MindmapNode = {
+  label: string;
+  /** Seconds into the recording where this comes up. */
+  time: number | null;
+  children: MindmapNode[];
+};
+
+export interface Mindmap {
+  id: string;
+  task_id: string;
+  provider: string;
+  model: string;
+  status: SummaryStatus;
+  /** The map; grows while the model writes it. */
+  root: MindmapNode | null;
+  /** What the agent is doing right now, while running. */
+  activity: string | null;
+  error: string | null;
+  usage: SummaryUsage | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface CreateMindmap {
+  provider: string;
+  model: string;
+}
+
 export interface Chat {
   id: string;
   task_id: string;
@@ -234,6 +263,8 @@ export type ServerEvent =
   | { event: "models"; data: Record<string, never> }
   | { event: "summary"; data: Summary }
   | { event: "summary_deleted"; data: { id: string; task_id: string } }
+  | { event: "mindmap"; data: Mindmap }
+  | { event: "mindmap_deleted"; data: { id: string; task_id: string } }
   | { event: "chat"; data: Chat }
   | { event: "chat_deleted"; data: { id: string; task_id: string } }
   | { event: "ai_login"; data: AiLogin }

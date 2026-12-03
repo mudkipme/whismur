@@ -5,6 +5,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 
 import { getTranscript, type Segment } from "@/api";
 import { ChatPanel } from "@/components/ai/ChatPanel";
+import { MindmapPanel } from "@/components/ai/MindmapPanel";
 import { SummaryPanel } from "@/components/ai/SummaryPanel";
 import { DownloadMenu, ManageMenu } from "@/components/TranscriptionMenus";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -84,9 +85,13 @@ export default function TranscriptionPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "summary" || params.get("tab") === "ask" ? params.get("tab")! : "transcript";
+  const tab = ["summary", "mindmap", "ask"].find((name) => name === params.get("tab")) ?? "transcript";
   const selectSummary = useCallback(
     (summary: string) => setParams({ tab: "summary", summary }, { replace: true }),
+    [setParams],
+  );
+  const selectMindmap = useCallback(
+    (mindmap: string) => setParams({ tab: "mindmap", mindmap }, { replace: true }),
     [setParams],
   );
   const selectChat = useCallback(
@@ -222,6 +227,7 @@ export default function TranscriptionPage() {
         <TabsList>
           <TabsTrigger value="transcript">Transcript</TabsTrigger>
           <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="mindmap">Mind map</TabsTrigger>
           <TabsTrigger value="ask">Ask AI</TabsTrigger>
         </TabsList>
         <TabsContent value="transcript" className="mt-4">
@@ -251,6 +257,9 @@ export default function TranscriptionPage() {
         </TabsContent>
         <TabsContent value="summary" className="mt-4">
           <SummaryPanel task={task} selectedId={params.get("summary")} onSelect={selectSummary} onSeek={seek} />
+        </TabsContent>
+        <TabsContent value="mindmap" className="mt-4">
+          <MindmapPanel task={task} selectedId={params.get("mindmap")} onSelect={selectMindmap} onSeek={seek} />
         </TabsContent>
         <TabsContent value="ask" className="mt-4">
           <ChatPanel task={task} selectedId={params.get("chat")} onSelect={selectChat} onSeek={seek} />

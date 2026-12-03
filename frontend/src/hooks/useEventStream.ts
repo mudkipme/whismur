@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import type { AiLogin, Chat, ServerEvent, Summary, Task } from "@/api";
+import type { AiLogin, Chat, Mindmap, ServerEvent, Summary, Task } from "@/api";
 
 type Handlers = { [E in ServerEvent["event"]]: (data: Extract<ServerEvent, { event: E }>["data"]) => void };
 
@@ -24,6 +24,7 @@ export function useEventStream() {
     const source = new EventSource("/api/events");
     let hadError = false;
     const runningSummaries = new Set<string>();
+    const runningMindmaps = new Set<string>();
 
     const handlers: Handlers = {
       task: (incoming: Task) => {
@@ -74,6 +75,33 @@ export function useEventStream() {
       summary_deleted: ({ id, task_id }) => {
         queryClient.setQueryData<Summary[]>(["summaries", task_id], (prev) => prev?.filter((s) => s.id !== id));
       },
+      mindmap: (incoming: Mindmap) => {
+        const key = ["mindmaps", incoming.task_id];
+        const wasRunning =
+          runningMindmaps.delete(incoming.id) ||
+          queryClient.getQueryData<Mindmap[]>(key)?.find((m) => m.id === incoming.id)?.status === "running";
+        if (incoming.status === "running") runningMindmaps.add(incoming.id);
+        if (wasRunning && incoming.status === "completed") {
+          const title = queryClient.getQueryData<Task[]>(["tasks"])?.find((t) => t.id === incoming.task_id)?.title;
+          toast.success(title ? `Mind map of “${title}” is ready` : "Mind map is ready", {
+            action: {
+              label: "Open",
+              onClick: () => navigateRef.current(`/transcriptions/${incoming.task_id}?tab=mindmap&mindmap=${incoming.id}`),
+            },
+          });
+        }
+        if (!queryClient.getQueryData(key)) return;
+        queryClient.setQueryData<Mindmap[]>(key, (prev = []) => {
+          const idx = prev.findIndex((m) => m.id === incoming.id);
+          if (idx === -1) return [incoming, ...prev];
+          const next = prev.slice();
+          next[idx] = incoming;
+          return next;
+        });
+      },
+      mindmap_deleted: ({ id, task_id }) => {
+        queryClient.setQueryData<Mindmap[]>(["mindmaps", task_id], (prev) => prev?.filter((m) => m.id !== id));
+      },
       chat: (incoming: Chat) => {
         const key = ["chats", incoming.task_id];
         const previous = queryClient.getQueryData<Chat[]>(key)?.find((c) => c.id === incoming.id);
@@ -112,7 +140,7 @@ export function useEventStream() {
     source.onopen = () => {
       if (!hadError) return;
       hadError = false;
-      for (const key of ["tasks", "models", "summaries", "chats", "chat-messages", "ai-providers", "ai-models", "ai-login"]) {
+      for (const key of ["tasks", "models", "summaries", "mindmaps", "chats", "chat-messages", "ai-providers", "ai-models", "ai-login"]) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
     };
