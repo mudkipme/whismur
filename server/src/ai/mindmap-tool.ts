@@ -19,33 +19,36 @@ import { READ_LIMIT, type TranscriptSource } from "./transcript-tools";
 
 export const WRITE_MINDMAP = "write_mindmap";
 
-const MAX_LABEL = 160;
+const MAX_NODES = 47;
+const MAX_DEPTH = 3;
 const MAX_CHILDREN = 12;
+const MAX_LABEL = 100;
 const MAX_NODE_REFS = 8;
-/** Child list of each level below the root: topics, their points, the points' details. */
-const LEVELS = ["topics", "points", "details"] as const;
 
-const refs = opt(
-  arr(int({ minimum: 0 }), {
-    maxItems: MAX_NODE_REFS,
-    description: "Zero-based segment indexes from read_transcript that support this item (for example [42] for #42). Required on leaf items; parent topics can omit refs and inherit them from their children.",
-  }),
-);
-const detail = obj({ label: str({ description: "A fact, example, number, name or action item." }), refs });
-const point = obj({
-  label: str({ description: "A key point, decision or question, in one short phrase or sentence." }),
-  refs,
-  details: opt(arr(detail, { description: "Supporting details, only where they add information." })),
-});
-const topic = obj({
-  label: str({ description: "A main topic, in a few words." }),
-  refs,
-  points: arr(point, { description: "The topic's key points, in the order they come up." }),
+const flatNode = obj({
+  id: int({ minimum: 1, description: "Unique positive integer ID for this node (1, 2, 3, ...)." }),
+  parent: int({ minimum: 0, description: "Parent node ID (0 for top-level topics; list each parent before its children)." }),
+  label: str({ description: "Short plain-text title (at most 100 characters, no Markdown)." }),
+  refs: opt(
+    arr(int({ minimum: 0 }), {
+      maxItems: MAX_NODE_REFS,
+      description: "Zero-based segment indexes from read_transcript (for example [42] for #42). Required on leaf nodes; grouping nodes may omit or pass [].",
+    }),
+  ),
 });
 
-const MINDMAP_GUIDE = `Your job is to turn the transcription into a mind map. Read all of it first: page through it with read_transcript at offsets 0, ${READ_LIMIT}, ${READ_LIMIT * 2}, and so on until every segment has been read.
+const MINDMAP_GUIDE = `Your job is to turn the transcription into a compact mind map. Read all of it first: page through it with read_transcript at offsets 0, ${READ_LIMIT}, ${READ_LIMIT * 2}, and so on until every segment has been read.
 
-Then call ${WRITE_MINDMAP} alone in its own turn with the whole map. Its title names what the recording is about. Group the content into 3 to 8 main topics in the order they come up; under each, list its key points, decisions, open questions and action items, with details under a point only where they add information. Keep every label short, without Markdown, in the language of the transcription. Cite every concrete leaf item with 1 to 3 segment indexes in refs (such as [42]); grouping nodes can omit refs and inherit them from their children. Never write timestamps in refs—the app derives timestamps from verified segment indexes. The mind map is your answer: do not write it out as text.`;
+Then call ${WRITE_MINDMAP} alone in its own turn with the flat node list:
+- title names what the recording is about (short plain text, no Markdown).
+- nodes is a flat array of 1 to ${MAX_NODES} items (aim for 8 to 20; fewer for short recordings).
+- Root is 0. Give every node a unique positive integer id and list each parent before its children.
+- Use at most ${MAX_DEPTH} levels below the root and at most ${MAX_CHILDREN} children per parent.
+- Keep every label short plain text (at most ${MAX_LABEL} characters, no Markdown) in the language of the transcription.
+- Cite every leaf node with 1 to 3 zero-based segment indexes in refs (such as [42]); grouping nodes may pass [] and the app derives their refs and timestamps from their children. Never write timestamps in refs.
+The mind map is your answer: do not write it out as text.`;
+
+const CONTROL_CHARS = /[\u0000-\u001F\u007F]/;
 
 function clean(value: unknown): string {
   if (typeof value !== "string") return "";
@@ -77,101 +80,145 @@ function uniqueRefs(lists: readonly (readonly number[])[]): number[] {
   return merged;
 }
 
-function buildStreamingNode(value: unknown, depth: number, segments: readonly Segment[]): MindmapNode | null {
-  if (!value || typeof value !== "object") return null;
-  const fields = value as Record<string, unknown>;
-  const label = clean(depth === 0 ? fields.title : fields.label);
-  if (!label) return null;
-  const key = LEVELS[depth];
-  const items = key && Array.isArray(fields[key]) ? (fields[key] as unknown[]) : [];
-  const children = items
-    .slice(0, MAX_CHILDREN)
-    .map((item) => buildStreamingNode(item, depth + 1, segments))
-    .filter((child): child is MindmapNode => child !== null);
-
-  const direct: number[] = [];
-  if (depth > 0 && Array.isArray(fields.refs)) {
-    for (const raw of fields.refs) {
-      const index = parseSegmentRef(raw);
-      if (index !== null && index < segments.length) direct.push(index);
-    }
-  }
-  const combined = uniqueRefs([direct, ...children.map((child) => child.segments ?? [])]);
-  const first = combined[0];
-  const time = depth === 0 || first === undefined ? null : (segments[first]?.start ?? null);
-  return { label, time, ...(combined.length ? { segments: combined } : {}), children };
-}
-
-/** Lenient conversion of `write_mindmap` arguments for live streaming previews; null without a title. */
+/** Lenient conversion of flat `write_mindmap` arguments for live streaming previews; null without a title. */
 export function toMindmap(args: unknown, segments: readonly Segment[] = []): MindmapNode | null {
-  return buildStreamingNode(args, 0, segments);
+  if (!args || typeof args !== "object") return null;
+  const fields = args as Record<string, unknown>;
+  const title = clean(fields.title);
+  if (!title) return null;
+  const rawNodes = Array.isArray(fields.nodes) ? fields.nodes.slice(0, MAX_NODES) : [];
+
+  const depths = new Map<number, number>([[0, 0]]);
+  const childrenByParent = new Map<number, { id: number; label: string; refs: number[] }[]>();
+
+  for (const raw of rawNodes) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    const id = typeof item.id === "number" && Number.isInteger(item.id) && item.id > 0 ? item.id : null;
+    const parent = typeof item.parent === "number" && Number.isInteger(item.parent) && item.parent >= 0 ? item.parent : null;
+    const label = clean(item.label);
+    if (id === null || parent === null || !label || depths.has(id)) continue;
+    const parentDepth = depths.get(parent);
+    if (parentDepth === undefined || parentDepth >= MAX_DEPTH) continue;
+    const siblings = childrenByParent.get(parent) ?? [];
+    if (siblings.length >= MAX_CHILDREN) continue;
+    const direct: number[] = [];
+    if (Array.isArray(item.refs)) {
+      for (const ref of item.refs) {
+        const index = parseSegmentRef(ref);
+        if (index !== null && index < segments.length) direct.push(index);
+      }
+    }
+    depths.set(id, parentDepth + 1);
+    siblings.push({ id, label, refs: direct });
+    childrenByParent.set(parent, siblings);
+  }
+
+  const build = (id: number, label: string, direct: number[]): MindmapNode => {
+    const children = (childrenByParent.get(id) ?? []).map((child) => build(child.id, child.label, child.refs));
+    const combined = uniqueRefs([direct, ...children.map((child) => child.segments ?? [])]);
+    const first = combined[0];
+    const time = id === 0 || first === undefined ? null : (segments[first]?.start ?? null);
+    return { label, time, ...(combined.length ? { segments: combined } : {}), children };
+  };
+
+  return build(0, title, []);
 }
 
 export type MindmapValidation = { ok: true; mindmap: MindmapNode } | { ok: false; error: string };
 
-/** Strictly validate `write_mindmap` arguments against the transcript and inspected segments. */
+/** Strictly validate flat `write_mindmap` arguments against the transcript and inspected segments. */
 export function validateMindmap(
   args: unknown,
   segments: readonly Segment[],
   inspected: readonly IndexRange[],
 ): MindmapValidation {
-  if (!args || typeof args !== "object") return { ok: false, error: "Expected a mind map object with title and topics." };
+  if (!args || typeof args !== "object") return { ok: false, error: "Expected an object with title and nodes." };
+  const fields = args as Record<string, unknown>;
+  const rawTitle = typeof fields.title === "string" ? fields.title.replace(/\s+/g, " ").trim() : "";
+  if (!rawTitle || rawTitle.length > MAX_LABEL || CONTROL_CHARS.test(rawTitle)) {
+    return { ok: false, error: `title must be plain text of 1 to ${MAX_LABEL} characters.` };
+  }
+  if (!Array.isArray(fields.nodes) || fields.nodes.length === 0 || fields.nodes.length > MAX_NODES) {
+    return { ok: false, error: `nodes must contain 1 to ${MAX_NODES} items.` };
+  }
 
-  const validateNode = (value: unknown, depth: number): { node: MindmapNode } | { error: string } => {
-    if (!value || typeof value !== "object") return { error: "Each mind map node must be an object." };
-    const fields = value as Record<string, unknown>;
-    const label = clean(depth === 0 ? fields.title : fields.label);
-    if (!label) return { error: depth === 0 ? "The mind map needs a non-empty title." : "Every node needs a non-empty label." };
+  const depths = new Map<number, number>([[0, 0]]);
+  const childrenByParent = new Map<number, { id: number; label: string; refs: number[] }[]>();
 
-    const key = LEVELS[depth];
-    const rawItems = key ? fields[key] : undefined;
-    if (depth === 0 && (!Array.isArray(rawItems) || rawItems.length === 0)) {
-      return { error: "The mind map needs a title and at least one topic." };
+  for (const raw of fields.nodes) {
+    if (!raw || typeof raw !== "object") return { ok: false, error: "Every item in nodes must be an object." };
+    const item = raw as Record<string, unknown>;
+    const id = item.id;
+    const parent = item.parent;
+    if (typeof id !== "number" || !Number.isInteger(id) || id <= 0) {
+      return { ok: false, error: `Invalid node id ${JSON.stringify(id)}. Use unique positive integers.` };
     }
-    const items = Array.isArray(rawItems) ? rawItems : [];
-    if (items.length > MAX_CHILDREN) {
-      return { error: `“${label}” has ${items.length} children; at most ${MAX_CHILDREN} are allowed.` };
+    if (depths.has(id)) return { ok: false, error: `Duplicate node id ${id}.` };
+    if (typeof parent !== "number" || !Number.isInteger(parent) || parent < 0) {
+      return { ok: false, error: `Invalid parent ${JSON.stringify(parent)} on node ${id}.` };
     }
-
-    const children: MindmapNode[] = [];
-    for (const item of items) {
-      const built = validateNode(item, depth + 1);
-      if ("error" in built) return built;
-      children.push(built.node);
+    const parentDepth = depths.get(parent);
+    if (parentDepth === undefined) {
+      return { ok: false, error: `Node ${id} references parent ${parent} before it is defined. List each parent before its children (root is 0).` };
+    }
+    if (parentDepth >= MAX_DEPTH) {
+      return { ok: false, error: `Node ${id} exceeds the maximum depth of ${MAX_DEPTH} levels below root.` };
+    }
+    const label = typeof item.label === "string" ? item.label.replace(/\s+/g, " ").trim() : "";
+    if (!label || label.length > MAX_LABEL || CONTROL_CHARS.test(label)) {
+      return { ok: false, error: `Node ${id} label must be plain text of 1 to ${MAX_LABEL} characters.` };
+    }
+    const siblings = childrenByParent.get(parent) ?? [];
+    if (siblings.length >= MAX_CHILDREN) {
+      return { ok: false, error: `Parent ${parent} has more than ${MAX_CHILDREN} children.` };
     }
 
     const direct: number[] = [];
-    if (depth > 0 && fields.refs !== undefined) {
-      if (!Array.isArray(fields.refs)) return { error: `refs on “${label}” must be an array of segment indexes.` };
-      if (fields.refs.length > MAX_NODE_REFS) {
-        return { error: `“${label}” has too many refs (at most ${MAX_NODE_REFS}).` };
-      }
-      for (const raw of fields.refs) {
-        const index = parseSegmentRef(raw);
+    if (item.refs !== undefined) {
+      if (!Array.isArray(item.refs)) return { ok: false, error: `refs on node ${id} must be an array of segment indexes.` };
+      if (item.refs.length > MAX_NODE_REFS) return { ok: false, error: `Node ${id} has more than ${MAX_NODE_REFS} refs.` };
+      for (const ref of item.refs) {
+        const index = parseSegmentRef(ref);
         if (index === null) {
-          return { error: `Invalid ref ${JSON.stringify(raw)} on “${label}”. Use zero-based integer segment indexes.` };
+          return { ok: false, error: `Invalid ref ${JSON.stringify(ref)} on node ${id} (“${label}”). Use zero-based integer segment indexes.` };
         }
         if (index >= segments.length) {
-          return { error: `Ref #${index} on “${label}” is out of range (transcript has segments #0–#${segments.length - 1}).` };
+          return { ok: false, error: `Ref #${index} on node ${id} (“${label}”) is out of range (transcript has segments #0–#${segments.length - 1}).` };
         }
         if (!rangeContains(inspected, index)) {
-          return { error: `Ref #${index} on “${label}” was not inspected. Cite only inspected segment indexes.` };
+          return { ok: false, error: `Ref #${index} on node ${id} (“${label}”) was not inspected. Cite only inspected segment indexes.` };
         }
         direct.push(index);
       }
     }
 
-    const combined = uniqueRefs([direct, ...children.map((child) => child.segments ?? [])]);
-    if (depth > 0 && combined.length === 0) {
-      return { error: `Leaf node “${label}” needs at least one supporting segment index in refs.` };
-    }
+    depths.set(id, parentDepth + 1);
+    siblings.push({ id, label, refs: direct });
+    childrenByParent.set(parent, siblings);
+  }
 
+  if (!(childrenByParent.get(0)?.length)) {
+    return { ok: false, error: "The mind map needs at least one top-level node with parent 0." };
+  }
+
+  const build = (id: number, label: string, direct: number[]): { node: MindmapNode } | { error: string } => {
+    const children: MindmapNode[] = [];
+    for (const child of childrenByParent.get(id) ?? []) {
+      const built = build(child.id, child.label, child.refs);
+      if ("error" in built) return built;
+      children.push(built.node);
+    }
+    const combined = uniqueRefs([direct, ...children.map((child) => child.segments ?? [])]);
+    if (id !== 0 && combined.length === 0) {
+      return { error: `Leaf node ${id} (“${label}”) needs at least one supporting segment index in refs.` };
+    }
     const first = combined[0];
-    const time = depth === 0 || first === undefined ? null : (segments[first]?.start ?? null);
+    const time = id === 0 || first === undefined ? null : (segments[first]?.start ?? null);
     return { node: { label, time, segments: combined, children } };
   };
 
-  const built = validateNode(args, 0);
+  const built = build(0, rawTitle, []);
   return "error" in built ? { ok: false, error: built.error } : { ok: true, mindmap: built.node };
 }
 
@@ -181,10 +228,14 @@ export function mindmapExtension(source: TranscriptSource) {
     tools: [
       defineTool({
         name: WRITE_MINDMAP,
-        description: "Save the mind map of the transcription. Call it alone, after reading every segment, with the complete map and verified segment refs.",
+        description: `Save the mind map of the transcription as a flat node list. Call it alone, after reading every segment, with title and 1–${MAX_NODES} nodes.`,
         parameters: obj({
           title: str({ description: "What the recording is about, in a few words." }),
-          topics: arr(topic, { description: "The main topics, in the order they come up." }),
+          nodes: arr(flatNode, {
+            minItems: 1,
+            maxItems: MAX_NODES,
+            description: "Flat list of nodes (root is 0; list each parent before its children).",
+          }),
         }),
         replay: "safe",
         execute: async (args, api, context) => {

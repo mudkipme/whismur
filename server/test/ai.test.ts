@@ -6,6 +6,7 @@ import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type JsonOb
 import type { AiLogin, Chat, ChatMessage, Mindmap, Segment, Summary, SummaryTemplate } from "@whismur/shared";
 import { createApp } from "../src/app";
 import { readTranscript, searchTranscript } from "../src/ai/transcript-tools";
+import { toMindmap } from "../src/ai/mindmap-tool";
 
 const segments: Segment[] = Array.from({ length: 75 }, (_, i) => ({
   start: i * 4,
@@ -358,16 +359,42 @@ test("a busy chat refuses new questions until stopped, and records model errors"
 
 const MAP: JsonObject = {
   title: "  Weekly   standup ",
-  topics: [
-    {
-      label: "Budget",
-      points: [{ label: "Ship the review on Friday", refs: [42], details: [{ label: "Owner: Speaker 1", refs: [42] }] }],
-    },
-    { label: "Wrap-up", refs: [70], points: [] },
+  nodes: [
+    { id: 1, parent: 0, label: "Budget", refs: [] },
+    { id: 2, parent: 1, label: "Ship the review on Friday", refs: [42] },
+    { id: 3, parent: 2, label: "Owner: Speaker 1", refs: [42] },
+    { id: 4, parent: 0, label: "Wrap-up", refs: [70] },
   ],
 };
 
-test("a mind map enforces full-read coverage, lone submission, and verified segment refs", async () => {
+test("toMindmap builds a streaming tree incrementally from flat nodes", () => {
+  const partial = toMindmap(
+    {
+      title: "Weekly standup",
+      nodes: [
+        { id: 1, parent: 0, label: "Budget", refs: [] },
+        { id: 2, parent: 1, label: "Ship Friday", refs: [42] },
+        { id: 3, parent: 1 }, // incomplete streaming item is safely skipped
+      ],
+    },
+    segments,
+  );
+  expect(partial).toEqual({
+    label: "Weekly standup",
+    time: null,
+    segments: [42],
+    children: [
+      {
+        label: "Budget",
+        time: 168,
+        segments: [42],
+        children: [{ label: "Ship Friday", time: 168, segments: [42], children: [] }],
+      },
+    ],
+  });
+});
+
+test("a mind map enforces full-read coverage, lone submission, flat-tree rules, and verified segment refs", async () => {
   const taskId = completedTask();
   faux.setResponses([
     // Partial read followed by premature write_mindmap is rejected.
@@ -378,14 +405,19 @@ test("a mind map enforces full-read coverage, lone submission, and verified segm
       [fauxToolCall("read_transcript", { offset: 30 }), fauxToolCall("read_transcript", { offset: 60 }), fauxToolCall("write_mindmap", MAP)],
       { stopReason: "toolUse" },
     ),
-    // Invalid leaf without refs is rejected for in-run repair.
+    // Missing parent (or parent listed after child) is rejected.
     fauxAssistantMessage(
-      [fauxToolCall("write_mindmap", { title: "Standup", topics: [{ label: "Budget", points: [{ label: "No refs" }] }] })],
+      [fauxToolCall("write_mindmap", { title: "Standup", nodes: [{ id: 1, parent: 99, label: "Orphan", refs: [42] }] })],
+      { stopReason: "toolUse" },
+    ),
+    // Leaf without refs is rejected for in-run repair.
+    fauxAssistantMessage(
+      [fauxToolCall("write_mindmap", { title: "Standup", nodes: [{ id: 1, parent: 0, label: "No refs", refs: [] }] })],
       { stopReason: "toolUse" },
     ),
     // Out-of-range ref is rejected.
     fauxAssistantMessage(
-      [fauxToolCall("write_mindmap", { title: "Standup", topics: [{ label: "Budget", points: [{ label: "Bad ref", refs: [999] }] }] })],
+      [fauxToolCall("write_mindmap", { title: "Standup", nodes: [{ id: 1, parent: 0, label: "Bad ref", refs: [999] }] })],
       { stopReason: "toolUse" },
     ),
     // Valid lone submission succeeds and derives parent refs/times.
@@ -418,7 +450,7 @@ test("a mind map enforces full-read coverage, lone submission, and verified segm
     ],
   });
   expect(faux.getPendingResponseCount()).toBe(0);
-  expect(faux.state.callCount).toBe(6);
+  expect(faux.state.callCount).toBe(7);
 });
 
 test("a mind map fails when the model answers in text instead", async () => {
