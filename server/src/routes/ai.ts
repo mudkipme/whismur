@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { AiAuthType, CreateSummary, CustomProviderInput, SummaryTemplateInput } from "@whismur/shared";
+import type { AiAuthType, ChatInput, CreateSummary, CustomProviderInput, SummaryTemplateInput } from "@whismur/shared";
 import type { Services } from "../app";
 
 async function body<T>(request: { json<J>(): Promise<J> }): Promise<Partial<T> | null> {
@@ -86,6 +86,27 @@ export function summaryRoutes({ summaries }: Services) {
   app.delete("/summaries/:id", async (c) => {
     await summaries.delete(c.req.param("id"));
     return c.json({ message: "Summary deleted" });
+  });
+
+  return app;
+}
+
+export function chatRoutes({ chats }: Services) {
+  const app = new Hono();
+
+  app.get("/tasks/:id/chats", (c) => c.json(chats.list(c.req.param("id"))));
+  app.post("/tasks/:id/chats", async (c) => c.json(await chats.create(c.req.param("id"), await body<ChatInput>(c.req)), 201));
+  app.get("/chats/:id/messages", async (c) => c.json(await chats.messages(c.req.param("id"))));
+  app.post("/chats/:id/messages", async (c) => c.json(await chats.send(c.req.param("id"), await body<ChatInput>(c.req))));
+
+  app.post("/chats/:id/stop", async (c) => {
+    await chats.stop(c.req.param("id"));
+    return c.json({ message: "Stopped" });
+  });
+
+  app.delete("/chats/:id", async (c) => {
+    await chats.delete(c.req.param("id"));
+    return c.json({ message: "Chat deleted" });
   });
 
   return app;

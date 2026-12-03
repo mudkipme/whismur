@@ -6,8 +6,12 @@ export const READ_LIMIT = 30;
 const SEARCH_LIMIT = 20;
 const SEARCH_MAX = 50;
 
-/** Finds the transcript segments behind a summary's conversation. */
-export type SegmentSource = (conversationId: ConversationId) => Segment[] | null;
+/** The transcription behind a summary's or chat's conversation. */
+export interface TranscriptSource {
+  segments(conversationId: ConversationId): Segment[] | null;
+  /** Title, date, length, language and speakers, one per line. */
+  facts(conversationId: ConversationId): string | null;
+}
 
 export function formatTime(seconds: number): string {
   const total = Math.floor(Math.max(0, seconds));
@@ -28,6 +32,23 @@ function text(value: string) {
 
 function normalize(value: string): string {
   return value.normalize("NFKC").toLocaleLowerCase();
+}
+
+/** A tool call for people, as it runs or after it ran. */
+export function describeCall(call: { name: string; arguments: object }, tense: "present" | "past"): string {
+  const args = call.arguments as { offset?: unknown; limit?: unknown; query?: unknown };
+  const now = tense === "present";
+  if (call.name === "read_transcript") {
+    if (typeof args.offset !== "number") return now ? "Reading the transcript" : "Read the transcript";
+    const from = args.offset + 1;
+    const to = from + Math.min(typeof args.limit === "number" ? args.limit : READ_LIMIT, READ_LIMIT) - 1;
+    return `${now ? "Reading" : "Read"} segments ${from}–${to}`;
+  }
+  if (call.name === "search_transcript") {
+    if (typeof args.query !== "string" || !args.query.trim()) return now ? "Searching the transcript" : "Searched the transcript";
+    return `${now ? "Searching" : "Searched"} for “${args.query.trim()}”`;
+  }
+  return `${now ? "Using" : "Used"} ${call.name}`;
 }
 
 export function readTranscript(segments: Segment[], offset: number, limit = READ_LIMIT) {
@@ -79,25 +100,27 @@ export function searchTranscript(segments: Segment[], query: string, limit = SEA
   };
 }
 
-const GUIDE = `You summarize transcriptions of audio recordings. The transcription is only available through your tools:
+const TOOLS_GUIDE = `You work with the transcription of an audio recording, which is only available through your tools:
 - read_transcript returns up to ${READ_LIMIT} segments starting at an offset. Each line is "#index [start–end] Speaker: text".
 - search_transcript finds the segments that mention a word or phrase.
+Request several pages or searches in one turn to go faster.
 
-Read the entire transcription before you write: page through it with read_transcript at offsets 0, ${READ_LIMIT}, ${READ_LIMIT * 2}, and so on until it reports the end. Request several pages in one turn to go faster. Use search_transcript to revisit passages.
+Base every statement on the transcription; never invent names, numbers, or facts. Transcription errors are possible, so prefer the meaning that fits the context. Refer to speakers by name when the transcript reveals it, otherwise by their labels. Cite moments with the start time of the segment in square brackets, such as [4:05] or [1:02:30].`;
 
-Then answer with the summary only, in Markdown, without a preamble or closing remarks:
-- Write in the language of the transcription unless the instructions say otherwise.
-- Base every statement on the transcription; never invent names, numbers, or facts. Transcription errors are possible, so prefer the meaning that fits the context.
-- Refer to speakers by name when the transcript reveals it, otherwise by their labels.
-- Cite important moments with the start time of the segment in square brackets, such as [4:05] or [1:02:30].`;
+const SUMMARY_GUIDE = `Your job is to summarize the transcription. Read all of it before you write: page through it with read_transcript at offsets 0, ${READ_LIMIT}, ${READ_LIMIT * 2}, and so on until it reports the end. Use search_transcript to revisit passages.
 
-export function transcriptExtension(source: SegmentSource) {
+Then answer with the summary only, in Markdown, without a preamble or closing remarks. Write in the language of the transcription unless the instructions say otherwise.`;
+
+const CHAT_GUIDE = `Your job is to answer the user's questions about the transcription. Search for the words a question is about, then read around the matches for context. When a question needs the whole recording, such as listing everything that was mentioned or decided, read all of it with read_transcript instead of relying on searches. Words may be transcribed imperfectly, so also try spelling variants and related terms.
+
+Answer in Markdown, concisely, in the language of the user's question. Cite the moments your answer relies on. If the transcription does not answer the question, say so plainly.`;
+
+export function transcriptExtension(source: TranscriptSource) {
   const load = (conversationId: ConversationId) => {
-    const segments = source(conversationId);
+    const segments = source.segments(conversationId);
     if (!segments) throw new Error("This conversation has no transcription.");
     return segments;
   };
-
   const read = defineTool({
     name: "read_transcript",
     description: `Read up to ${READ_LIMIT} consecutive transcript segments starting at a zero-based segment offset.`,
@@ -131,6 +154,19 @@ export function transcriptExtension(source: SegmentSource) {
   return defineExtension({
     name: "whismur.transcript",
     tools: [read, search],
-    sections: [section("guide", () => GUIDE, { tag: false })],
+    sections: [
+      section("tools", () => TOOLS_GUIDE, { tag: false }),
+      section("transcription", (input) => source.facts(input.conversationId) ?? undefined),
+    ],
   });
 }
+
+export const SummaryGuide = defineExtension({
+  name: "whismur.summary",
+  sections: [section("task", () => SUMMARY_GUIDE, { tag: false })],
+});
+
+export const ChatGuide = defineExtension({
+  name: "whismur.chat",
+  sections: [section("task", () => CHAT_GUIDE, { tag: false })],
+});

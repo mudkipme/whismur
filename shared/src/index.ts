@@ -193,11 +193,48 @@ export interface AiLogin {
   prompt: AiLoginPrompt | null;
 }
 
+export interface Chat {
+  id: string;
+  task_id: string;
+  /** The first question, shortened. */
+  title: string;
+  /** The model the latest question went to. */
+  provider: string;
+  model: string;
+  /** Whether the agent is answering. */
+  busy: boolean;
+  /** What the agent is doing right now, while busy. */
+  activity: string | null;
+  /** The answer streaming in, while busy. */
+  draft: string;
+  /** Why the latest question went unanswered. */
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  role: "user" | "assistant";
+  /** Markdown for answers. */
+  text: string;
+  /** How the agent looked through the transcription before answering. */
+  steps: string[];
+}
+
+export interface ChatInput {
+  text: string;
+  provider: string;
+  model: string;
+}
+
 export type ServerEvent =
   | { event: "task"; data: Task }
   | { event: "task_deleted"; data: { id: string } }
   | { event: "models"; data: Record<string, never> }
   | { event: "summary"; data: Summary }
   | { event: "summary_deleted"; data: { id: string; task_id: string } }
+  | { event: "chat"; data: Chat }
+  | { event: "chat_deleted"; data: { id: string; task_id: string } }
   | { event: "ai_login"; data: AiLogin }
   | { event: "ai_providers"; data: Record<string, never> };

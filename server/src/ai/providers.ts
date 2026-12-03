@@ -132,6 +132,14 @@ export class AiProviders {
     );
   }
 
+  /** Check that a model exists and its provider is connected. */
+  async require(providerId: string, modelId: string): Promise<void> {
+    if (!this.models.getModel(providerId, modelId)) throw new HTTPException(400, { message: "Choose an available model." });
+    if (!(await this.models.checkAuth(providerId).catch(() => undefined))) {
+      throw new HTTPException(400, { message: `Connect ${this.provider(providerId).name} first.` });
+    }
+  }
+
   async available(): Promise<AiModel[]> {
     const models = await this.models.getAvailable();
     return models.map((model) => ({

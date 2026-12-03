@@ -31,7 +31,7 @@ function parseLanguage(value: unknown): string | null {
   return language && language !== "auto" ? language : null;
 }
 
-export function taskRoutes({ store, engine, pipeline, hub, mediaDir, summaries }: Services) {
+export function taskRoutes({ store, engine, pipeline, hub, mediaDir, summaries, chats }: Services) {
   const app = new Hono();
 
   async function jobOptions(input: TaskOptions | Record<string, string | undefined>): Promise<JobOptions> {
@@ -133,7 +133,7 @@ export function taskRoutes({ store, engine, pipeline, hub, mediaDir, summaries }
     const id = c.req.param("id");
     find(id);
     pipeline.cancel(id);
-    await summaries.stopForTask(id);
+    await Promise.all([summaries.stopForTask(id), chats.stopForTask(id)]);
     store.delete(id);
     await pipeline.removeMedia(id);
     hub.publish({ event: "task_deleted", data: { id } });

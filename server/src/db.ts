@@ -78,6 +78,22 @@ const MIGRATIONS = [
   CREATE INDEX summaries_task ON summaries (task_id, created_at);
   CREATE UNIQUE INDEX summaries_conversation ON summaries (conversation_id);
   `,
+  `
+  CREATE TABLE chats (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    conversation_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    submission_id INTEGER,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX chats_task ON chats (task_id, updated_at);
+  CREATE UNIQUE INDEX chats_conversation ON chats (conversation_id);
+  `,
 ];
 
 export function openDatabase(path: string): Database {

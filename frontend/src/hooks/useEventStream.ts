@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
-import type { AiLogin, ServerEvent, Summary, Task } from "@/api";
+import type { AiLogin, Chat, ServerEvent, Summary, Task } from "@/api";
 
 type Handlers = { [E in ServerEvent["event"]]: (data: Extract<ServerEvent, { event: E }>["data"]) => void };
 
@@ -74,6 +74,17 @@ export function useEventStream() {
       summary_deleted: ({ id, task_id }) => {
         queryClient.setQueryData<Summary[]>(["summaries", task_id], (prev) => prev?.filter((s) => s.id !== id));
       },
+      chat: (incoming: Chat) => {
+        const key = ["chats", incoming.task_id];
+        const previous = queryClient.getQueryData<Chat[]>(key)?.find((c) => c.id === incoming.id);
+        if (previous?.busy !== incoming.busy) queryClient.invalidateQueries({ queryKey: ["chat-messages", incoming.id] });
+        if (!queryClient.getQueryData(key)) return;
+        queryClient.setQueryData<Chat[]>(key, (prev = []) => [incoming, ...prev.filter((c) => c.id !== incoming.id)]);
+      },
+      chat_deleted: ({ id, task_id }) => {
+        queryClient.setQueryData<Chat[]>(["chats", task_id], (prev) => prev?.filter((c) => c.id !== id));
+        queryClient.removeQueries({ queryKey: ["chat-messages", id] });
+      },
       ai_login: (login: AiLogin) => {
         queryClient.setQueryData(["ai-login", login.id], login);
       },
@@ -101,7 +112,7 @@ export function useEventStream() {
     source.onopen = () => {
       if (!hadError) return;
       hadError = false;
-      for (const key of ["tasks", "models", "summaries", "ai-providers", "ai-models", "ai-login"]) {
+      for (const key of ["tasks", "models", "summaries", "chats", "chat-messages", "ai-providers", "ai-models", "ai-login"]) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
     };

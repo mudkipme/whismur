@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Loader2 } from "lucide-react";
 
 import { getTranscript, type Segment } from "@/api";
+import { ChatPanel } from "@/components/ai/ChatPanel";
 import { SummaryPanel } from "@/components/ai/SummaryPanel";
 import { DownloadMenu, ManageMenu } from "@/components/TranscriptionMenus";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -83,9 +84,13 @@ export default function TranscriptionPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "summary" ? "summary" : "transcript";
+  const tab = params.get("tab") === "summary" || params.get("tab") === "ask" ? params.get("tab")! : "transcript";
   const selectSummary = useCallback(
     (summary: string) => setParams({ tab: "summary", summary }, { replace: true }),
+    [setParams],
+  );
+  const selectChat = useCallback(
+    (chat: string | null) => setParams(chat ? { tab: "ask", chat } : { tab: "ask" }, { replace: true }),
     [setParams],
   );
   const { data: tasks, isLoading } = useTasks();
@@ -212,11 +217,12 @@ export default function TranscriptionPage() {
 
       <Tabs
         value={tab}
-        onValueChange={(value) => setParams(value === "summary" ? { tab: value } : {}, { replace: true })}
+        onValueChange={(value) => setParams(value === "transcript" ? {} : { tab: value }, { replace: true })}
       >
         <TabsList>
           <TabsTrigger value="transcript">Transcript</TabsTrigger>
           <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="ask">Ask AI</TabsTrigger>
         </TabsList>
         <TabsContent value="transcript" className="mt-4">
           {transcript.isLoading ? (
@@ -245,6 +251,9 @@ export default function TranscriptionPage() {
         </TabsContent>
         <TabsContent value="summary" className="mt-4">
           <SummaryPanel task={task} selectedId={params.get("summary")} onSelect={selectSummary} onSeek={seek} />
+        </TabsContent>
+        <TabsContent value="ask" className="mt-4">
+          <ChatPanel task={task} selectedId={params.get("chat")} onSelect={selectChat} onSeek={seek} />
         </TabsContent>
       </Tabs>
     </div>

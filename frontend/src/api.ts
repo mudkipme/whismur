@@ -4,6 +4,9 @@ import type {
   AiLogin,
   AiModel,
   AiProvider,
+  Chat,
+  ChatInput,
+  ChatMessage,
   CreateSummary,
   CreateUrlTask,
   CustomProviderInput,
@@ -119,6 +122,32 @@ export function cancelSummary(id: string): Promise<Message> {
 
 export function deleteSummary(id: string): Promise<Message> {
   return request<Message>(`/api/summaries/${id}`, { method: "DELETE" });
+}
+
+// --- Ask AI -------------------------------------------------------------------
+
+export function listChats(taskId: string): Promise<Chat[]> {
+  return request<Chat[]>(`/api/tasks/${taskId}/chats`);
+}
+
+export function createChat(taskId: string, input: ChatInput): Promise<Chat> {
+  return request<Chat>(`/api/tasks/${taskId}/chats`, json("POST", input));
+}
+
+export function listChatMessages(id: string): Promise<ChatMessage[]> {
+  return request<ChatMessage[]>(`/api/chats/${id}/messages`);
+}
+
+export function sendChatMessage(id: string, input: ChatInput): Promise<Chat> {
+  return request<Chat>(`/api/chats/${id}/messages`, json("POST", input));
+}
+
+export function stopChat(id: string): Promise<Message> {
+  return request<Message>(`/api/chats/${id}/stop`, { method: "POST" });
+}
+
+export function deleteChat(id: string): Promise<Message> {
+  return request<Message>(`/api/chats/${id}`, { method: "DELETE" });
 }
 
 export function listTemplates(): Promise<SummaryTemplate[]> {

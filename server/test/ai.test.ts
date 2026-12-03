@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
-import type { AiLogin, Segment, Summary, SummaryTemplate } from "@whismur/shared";
+import type { AiLogin, Chat, ChatMessage, Segment, Summary, SummaryTemplate } from "@whismur/shared";
 import { createApp } from "../src/app";
 import { readTranscript, searchTranscript } from "../src/ai/transcript-tools";
 
@@ -60,6 +60,15 @@ async function waitForSummary(taskId: string, done: (s: Summary) => boolean): Pr
     await Bun.sleep(25);
   }
   throw new Error("summary did not settle");
+}
+
+async function waitForChat(id: string, taskId: string): Promise<Chat> {
+  for (let i = 0; i < 200; i++) {
+    const chat = ((await (await request(`/api/tasks/${taskId}/chats`)).json()) as Chat[]).find((c) => c.id === id);
+    if (chat && !chat.busy) return chat;
+    await Bun.sleep(25);
+  }
+  throw new Error("chat did not settle");
 }
 
 function toolResults(context: TranscriptContext): string[] {
@@ -183,4 +192,78 @@ test("an API key sign-in relays its prompt and stores the key", async () => {
   const after = (await (await request("/api/ai/providers")).json()) as { id: string; configured: { stored: boolean } | null }[];
   expect(after.find((p) => p.id === "deepseek")?.configured).toMatchObject({ type: "api_key", stored: true });
   expect((await request("/api/ai/providers/deepseek/credential", { method: "DELETE" })).status).toBe(200);
+});
+
+test("a chat answers follow-up questions with the earlier turns in context", async () => {
+  const taskId = completedTask();
+  let system = "";
+  let followUp: string[] = [];
+  faux.setResponses([
+    (context) => {
+      system = JSON.stringify(context.messages.filter((m) => m.role !== "user"));
+      return fauxAssistantMessage([fauxToolCall("search_transcript", { query: "budget" })], { stopReason: "toolUse" });
+    },
+    fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 40, limit: 5 })], { stopReason: "toolUse" }),
+    fauxAssistantMessage("They agreed to ship the budget review on Friday [2:48]."),
+    (context) => {
+      followUp = context.messages.flatMap((m) => (m.role === "user" && typeof m.content === "string" ? [m.content] : []));
+      return fauxAssistantMessage("Speaker 1 said it.");
+    },
+  ]);
+  const model = faux.getModel().id;
+
+  const created = await request(`/api/tasks/${taskId}/chats`, send("POST", { text: "What was decided?", provider: "faux", model }));
+  expect(created.status).toBe(201);
+  const chat = (await created.json()) as Chat;
+  expect(chat).toMatchObject({ title: "What was decided?", busy: true });
+  expect(await waitForChat(chat.id, taskId)).toMatchObject({ busy: false, error: null, draft: "" });
+  expect(system).toContain("Title: Standup");
+  expect(system).toContain("Speakers: Speaker 1, Speaker 2");
+
+  const busy = await request(`/api/chats/${chat.id}/messages`, send("POST", { text: "Who said it?", provider: "faux", model }));
+  expect(busy.status).toBe(200);
+  await waitForChat(chat.id, taskId);
+  expect(followUp).toEqual(["What was decided?", "Who said it?"]);
+
+  const messages = (await (await request(`/api/chats/${chat.id}/messages`)).json()) as ChatMessage[];
+  expect(messages.map(({ role, text, steps }) => ({ role, text, steps }))).toEqual([
+    { role: "user", text: "What was decided?", steps: [] },
+    {
+      role: "assistant",
+      text: "They agreed to ship the budget review on Friday [2:48].",
+      steps: ["Searched for “budget”", "Read segments 41–45"],
+    },
+    { role: "user", text: "Who said it?", steps: [] },
+    { role: "assistant", text: "Speaker 1 said it.", steps: [] },
+  ]);
+});
+
+test("a busy chat refuses new questions until stopped, and records model errors", async () => {
+  const taskId = completedTask();
+  const started = Promise.withResolvers<void>();
+  faux.setResponses([
+    async (_context, options) => {
+      started.resolve();
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 5_000);
+        options?.signal?.addEventListener("abort", () => resolve(clearTimeout(timer)));
+      });
+      return fauxAssistantMessage("late");
+    },
+    fauxAssistantMessage([], { stopReason: "error", errorMessage: "quota exceeded" }),
+  ]);
+  const model = faux.getModel().id;
+  const chat = (await (await request(`/api/tasks/${taskId}/chats`, send("POST", { text: "Hi", provider: "faux", model }))).json()) as Chat;
+
+  await started.promise;
+  const refused = await request(`/api/chats/${chat.id}/messages`, send("POST", { text: "Again", provider: "faux", model }));
+  expect(refused.status).toBe(409);
+  expect((await request(`/api/chats/${chat.id}/stop`, { method: "POST" })).status).toBe(200);
+  expect(await waitForChat(chat.id, taskId)).toMatchObject({ busy: false, error: null });
+
+  await request(`/api/chats/${chat.id}/messages`, send("POST", { text: "Again", provider: "faux", model }));
+  expect((await waitForChat(chat.id, taskId)).error).toContain("quota exceeded");
+
+  expect((await request(`/api/chats/${chat.id}`, { method: "DELETE" })).status).toBe(200);
+  expect(await (await request(`/api/tasks/${taskId}/chats`)).json()).toEqual([]);
 });
