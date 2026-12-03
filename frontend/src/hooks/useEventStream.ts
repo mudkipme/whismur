@@ -1,5 +1,7 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 
 import type { Task } from "@/api";
 
@@ -8,7 +10,8 @@ import type { Task } from "@/api";
  * cache live without polling.
  *
  * Named events:
- *  - `task`         -> full Task JSON; merged into the ['tasks'] cache.
+ *  - `task`         -> full Task JSON; merged into the ['tasks'] cache. A task
+ *                      that just completed raises a toast linking to it.
  *  - `task_deleted` -> { id };       removed from the ['tasks'] cache.
  *  - `models`       -> (no payload); invalidates ['models'].
  *
@@ -16,12 +19,22 @@ import type { Task } from "@/api";
  */
 export function useEventStream() {
   const queryClient = useQueryClient();
+  // Not an effect dependency: its identity changes on every navigation.
+  const navigate = useNavigate();
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   useEffect(() => {
     const source = new EventSource("/api/events");
     let hadError = false;
 
     const upsertTask = (incoming: Task) => {
+      const previous = queryClient.getQueryData<Task[]>(["tasks"])?.find((t) => t.id === incoming.id);
+      if (previous && previous.status !== "completed" && incoming.status === "completed") {
+        toast.success(`“${incoming.title}” is ready`, {
+          action: { label: "Open", onClick: () => navigateRef.current(`/transcriptions/${incoming.id}`) },
+        });
+      }
       queryClient.setQueryData<Task[]>(["tasks"], (prev) => {
         const list = prev ?? [];
         const idx = list.findIndex((t) => t.id === incoming.id);

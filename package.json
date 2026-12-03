@@ -1,0 +1,11 @@
+{
+  "name": "whismur",
+  "private": true,
+  "workspaces": ["shared", "server", "frontend"],
+  "scripts": {
+    "dev": "bun run --filter '@whismur/server' --filter '@whismur/frontend' dev",
+    "build": "bun run --filter '@whismur/frontend' build",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun run --filter '@whismur/server' test"
+  }
+}

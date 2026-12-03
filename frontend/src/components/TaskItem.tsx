@@ -1,18 +1,12 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
-import {
-  AlertCircle,
-  Ban,
-  Clock,
-  Download,
-  Trash2,
-} from "lucide-react";
+import { AlertCircle, Ban, Clock, Trash2 } from "lucide-react";
 
 import {
+  ACTIVE_STATUSES,
   ApiError,
   cancelTask,
   deleteTask,
-  downloadUrl,
   type Task,
   type TaskStatus,
 } from "@/api";
@@ -23,12 +17,9 @@ import { Progress } from "@/components/ui/progress";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { formatDuration, relativeTime } from "@/lib/format";
 
-const STATUS_VARIANT: Record<
-  TaskStatus,
-  "default" | "secondary" | "destructive" | "outline"
-> = {
+const STATUS_VARIANT: Record<TaskStatus, "default" | "secondary" | "destructive" | "outline"> = {
+  preparing: "secondary",
   queued: "secondary",
-  downloading: "secondary",
   running: "default",
   completed: "default",
   failed: "destructive",
@@ -36,31 +27,18 @@ const STATUS_VARIANT: Record<
 };
 
 export function TaskItem({ task, now }: { task: Task; now: number }) {
-  const queryClient = useQueryClient();
-
   const cancelMutation = useMutation({
     mutationFn: () => cancelTask(task.id),
-    onSuccess: (res) => toast.success(res.message ?? "Task cancelled"),
-    onError: (err: unknown) =>
-      toast.error(err instanceof ApiError ? err.message : "Cancel failed"),
+    onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Cancel failed"),
   });
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteTask(task.id),
-    onSuccess: (res) => {
-      toast.success(res.message ?? "Task deleted");
-      queryClient.invalidateQueries({ queryKey: ["tasks"] });
-    },
-    onError: (err: unknown) =>
-      toast.error(err instanceof ApiError ? err.message : "Delete failed"),
+    onError: (err: unknown) => toast.error(err instanceof ApiError ? err.message : "Delete failed"),
   });
 
-  const inProgress =
-    task.status === "queued" ||
-    task.status === "downloading" ||
-    task.status === "running";
-  const showProgress =
-    task.status === "downloading" || task.status === "running";
+  const active = ACTIVE_STATUSES.includes(task.status);
+  const percent = Math.round(task.progress * 100);
 
   return (
     <Card>
@@ -69,40 +47,26 @@ export function TaskItem({ task, now }: { task: Task; now: number }) {
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2">
               <span className="truncate font-medium" title={task.source_name}>
-                {task.source_name}
+                {task.title}
               </span>
-              <Badge
-                variant={STATUS_VARIANT[task.status]}
-              >
-                {task.status}
-              </Badge>
+              <Badge variant={STATUS_VARIANT[task.status]}>{task.status}</Badge>
             </div>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span>{task.model}</span>
-              <span>·</span>
-              <span className="uppercase">{task.output_format}</span>
-              {task.language ? (
+              {task.speaker_labels ? (
                 <>
                   <span>·</span>
-                  <span>
-                    {task.language}
-                    {task.language_probability != null
-                      ? ` (${Math.round(task.language_probability * 100)}%)`
-                      : ""}
-                  </span>
+                  <span>speaker labels</span>
                 </>
               ) : null}
-              {task.audio_duration != null ? (
+              {task.duration != null ? (
                 <>
                   <span>·</span>
-                  <span>{formatDuration(task.audio_duration)}</span>
+                  <span>{formatDuration(task.duration)}</span>
                 </>
               ) : null}
               <span>·</span>
-              <span
-                className="inline-flex items-center gap-1"
-                title={new Date(task.created_at).toLocaleString()}
-              >
+              <span className="inline-flex items-center gap-1" title={new Date(task.created_at).toLocaleString()}>
                 <Clock className="h-3 w-3" />
                 {relativeTime(task.created_at, now)}
               </span>
@@ -110,14 +74,7 @@ export function TaskItem({ task, now }: { task: Task; now: number }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            {task.result_available ? (
-              <Button asChild size="sm" variant="outline">
-                <a href={downloadUrl(task)} download>
-                  <Download className="h-4 w-4" /> Download
-                </a>
-              </Button>
-            ) : null}
-            {inProgress ? (
+            {active ? (
               <Button
                 size="sm"
                 variant="outline"
@@ -126,33 +83,32 @@ export function TaskItem({ task, now }: { task: Task; now: number }) {
               >
                 <Ban className="h-4 w-4" /> Cancel
               </Button>
-            ) : null}
-            <ConfirmDialog
-              title="Delete task?"
-              description={`This will permanently remove "${task.source_name}" and its result.`}
-              confirmLabel="Delete"
-              onConfirm={() => deleteMutation.mutate()}
-              trigger={
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="text-muted-foreground hover:text-destructive"
-                  aria-label="Delete task"
-                  disabled={deleteMutation.isPending}
-                >
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              }
-            />
+            ) : (
+              <ConfirmDialog
+                title="Delete task?"
+                description={`This will permanently remove "${task.title}".`}
+                confirmLabel="Delete"
+                onConfirm={() => deleteMutation.mutate()}
+                trigger={
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
+                    aria-label="Delete task"
+                    disabled={deleteMutation.isPending}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                }
+              />
+            )}
           </div>
         </div>
 
-        {showProgress ? (
-          <div className="space-y-1">
-            <Progress value={Math.round((task.progress ?? 0) * 100)} />
-            <div className="text-right text-xs text-muted-foreground">
-              {Math.round((task.progress ?? 0) * 100)}%
-            </div>
+        {task.status === "running" ? (
+          <div className="flex items-center gap-3">
+            <Progress value={percent} />
+            <span className="w-10 text-right text-xs tabular-nums text-muted-foreground">{percent}%</span>
           </div>
         ) : null}
 

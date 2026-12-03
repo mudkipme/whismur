@@ -10,34 +10,42 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Cache npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Cache Bun packages
         uses: actions/cache@v5
         with:
-          path: ~/.npm
-          key: ${{ runner.os }}-npm-${{ hashFiles('frontend/package-lock.json') }}
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
           restore-keys: |
-            ${{ runner.os }}-npm-
+            ${{ runner.os }}-bun-
 
-      - name: Install frontend deps
-        working-directory: frontend
-        run: npm ci
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
 
-      # `npm run build` runs `tsc -b` (typecheck) then `vite build`.
-      - name: Typecheck and build frontend
-        working-directory: frontend
-        run: npm run build
-
-      - name: Install Python
+      - name: Install ffmpeg and Python
         run: |
           rm -f /etc/apt/apt.conf.d/docker-clean
           apt-get update
-          apt-get install -y --no-install-recommends python3
+          apt-get install -y --no-install-recommends ffmpeg python3
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Test server
+        run: bun run test
+
+      # `build` runs `tsc -b` then `vite build`.
+      - name: Build frontend
+        run: bun run build
 
       # No GPU/CUDA available on CI runners, so we don't install the heavy
       # faster-whisper/CTranslate2 stack here — a byte-compile catches syntax
-      # and import-structure errors in the backend.
-      - name: Byte-compile backend
-        run: python3 -m compileall -q backend/app backend/tests backend/scripts
+      # and import-structure errors in the engine.
+      - name: Byte-compile engine
+        run: python3 -m compileall -q engine/app engine/tests engine/scripts
 
   build-image:
     needs: [check]

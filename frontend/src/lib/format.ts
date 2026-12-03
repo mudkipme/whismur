@@ -53,3 +53,12 @@ export function relativeTime(iso?: string | null, now = Date.now()): string {
   }
   return rtf.format(0, "second");
 }
+
+/** Player-style timestamp, e.g. 83.4 -> "1:23", 3725 -> "1:02:05". */
+export function formatTimestamp(seconds: number): string {
+  const total = Math.floor(Math.max(0, seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+}

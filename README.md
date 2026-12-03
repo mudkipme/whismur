@@ -5,30 +5,40 @@ Supports faster-whisper, Qwen3-ASR, Parakeet TDT v3, and Granite Speech TurboCTC
 
 For **English and Mandarin on an RTX 3060**, use **Qwen3-ASR 1.7B** for transcription
 accuracy, **Qwen3-ASR 0.6B** for more memory headroom, or **Whisper large-v3-turbo**.
-Qwen SRT/VTT exports use the shared **Qwen3 Forced Aligner 0.6B** download.
+Qwen's precise timestamps use the shared **Qwen3 Forced Aligner 0.6B** download.
 
 - 🎬 Transcribe **uploaded audio/video** (anything ffmpeg can decode), any
   **URL supported by yt-dlp**, or a **microphone** recording.
+- 📚 Browse finished **transcriptions**: read the transcript, play the audio,
+  and click any line to jump to it. Rename or delete them.
+- 📝 Download any transcription as **TXT, SRT or VTT**; no format choice up front.
+- 🔊 The **audio is stored** with each transcription and can be downloaded. Video
+  sources keep only their audio track.
 - 🌍 **Automatic language detection** (or force a language).
-- 📝 **TXT** for all models; **SRT/VTT** for Whisper, Parakeet, and Qwen (with its forced aligner).
-- 🗣️ **Speaker labels** in TXT, SRT, and VTT for Whisper, Parakeet, and Qwen with its forced aligner.
+- 🗣️ **Speaker labels** for Whisper, Parakeet, and Qwen with its forced aligner.
 - 📦 **Manage model downloads** (tiny → large-v3 and more) from the UI or API.
-- 📊 **Live progress** over Server-Sent Events; list running/completed tasks.
-- ⏹️ **Cancel** running tasks and **download** results.
+- 📊 **Live progress** over Server-Sent Events.
 - ⚡ **NVIDIA GPU only**; one model and one inference batch at a time.
 
 ## Architecture
 
 ```
 frontend/   React + Vite + TypeScript + Tailwind + shadcn/ui
-backend/    FastAPI + SQLModel (SQLite) + CTranslate2 / Transformers
-              ├─ a single serialized, cancellable GPU worker thread
-              ├─ yt-dlp for URL ingestion, ffmpeg for decoding
-              └─ SSE event stream for live task/model updates
+server/     Bun + Hono + bun:sqlite — the public API (port 8000)
+              ├─ tasks, transcripts, stored audio, exports, SSE
+              ├─ yt-dlp for URLs, ffmpeg to keep only the audio of videos
+              └─ serves the built frontend
+shared/     TypeScript API types used by server/ and frontend/
+engine/     Python (FastAPI) — internal GPU service (127.0.0.1:8001)
+              ├─ model downloads and a single serialized, cancellable GPU worker
+              └─ faster-whisper (CTranslate2) / Transformers / sherpa-onnx
 ```
 
-The backend serves the REST API under `/api` and (in the Docker image) the built
-SPA at the web root from a single container on port **8000**.
+The server prepares each task's audio, then sends a job to the engine and
+streams its progress back. The engine has no database: it receives an audio
+path and returns timed segments, which the server stores in SQLite. Model
+management requests are proxied to the engine. In the Docker image both
+processes run in one container and only port **8000** is exposed.
 
 ## Run with Docker (recommended)
 
@@ -40,9 +50,10 @@ docker compose up --build
 ```
 
 Then open <http://localhost:8000>. First, visit **Models** and download a model
-(e.g. `large-v3-turbo` for subtitles or `qwen3-asr-0.6b` for text), then create a transcription on the **Tasks** page.
+(e.g. `large-v3-turbo` or `qwen3-asr-0.6b`), then start a transcription on the
+**Tasks** page. Finished work appears under **Transcriptions**.
 
-State (SQLite db, downloaded models, uploads, outputs) is persisted in the
+State (SQLite db, stored audio, downloaded models) is persisted in the
 `whismur-data` Docker volume mounted at `/data`.
 
 To run without compose:
@@ -54,77 +65,96 @@ docker run --gpus all -p 8000:8000 -v whismur-data:/data whismur
 
 ## Local development
 
-**Backend** (needs an NVIDIA GPU + CUDA/cuDNN to actually transcribe):
+Both processes share one data directory:
 
 ```bash
-cd backend
+export WHISMUR_DATA_DIR=$PWD/data
+```
+
+**Engine** (needs an NVIDIA GPU + CUDA/cuDNN to actually transcribe):
+
+```bash
+cd engine
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 # Optional: Qwen3-ASR, Parakeet and Granite (included by default in Docker)
 pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements-transformers.txt
-WHISMUR_DATA_DIR=./data uvicorn app.main:app --reload --port 8000
+uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
 
-**Frontend** (Vite dev server proxies `/api` → `http://localhost:8000`):
+**Server and frontend** (needs [Bun](https://bun.sh), plus `ffmpeg` and
+`yt-dlp` on `PATH`):
 
 ```bash
-cd frontend
-npm install
-npm run dev    # http://localhost:5173
+bun install
+bun run dev    # server on :8000, Vite on http://localhost:5173 (proxies /api)
 ```
 
 ## Configuration
 
 Environment variables (prefix `WHISMUR_`):
 
-| Variable                 | Default     | Description                                  |
-| ------------------------ | ----------- | -------------------------------------------- |
-| `WHISMUR_DATA_DIR`       | `/data`     | Root for db, models, uploads, outputs        |
-| `WHISMUR_DEFAULT_MODEL`  | `large-v3-turbo` | Default model for new tasks                  |
-| `WHISMUR_COMPUTE_TYPE`   | `int8_float16` | CTranslate2 compute type (Whisper only)                     |
-| `WHISMUR_CHUNK_SECONDS` | `20` | Transformer audio chunks, 5–30 seconds; smaller uses less VRAM |
-| `WHISMUR_IDLE_UNLOAD_SECONDS` | `300`  | Free model VRAM after N idle seconds (0 = never) |
+| Variable                 | Used by | Default     | Description                                  |
+| ------------------------ | ------- | ----------- | -------------------------------------------- |
+| `WHISMUR_DATA_DIR`       | both    | `/data`     | Root for the db, stored audio (`media/`) and models |
+| `WHISMUR_PORT`           | server  | `8000`      | Public HTTP port                             |
+| `WHISMUR_HOST`           | server  | `0.0.0.0`   | Public bind address                          |
+| `WHISMUR_ENGINE_URL`     | server  | `http://127.0.0.1:8001` | Where the engine listens         |
+| `WHISMUR_STATIC_DIR`     | server  | `frontend/dist` | Built frontend to serve (if present)     |
+| `WHISMUR_DEFAULT_MODEL`  | engine  | `large-v3-turbo` | Model used when a request names none    |
+| `WHISMUR_COMPUTE_TYPE`   | engine  | `int8_float16` | CTranslate2 compute type (Whisper only)  |
+| `WHISMUR_CHUNK_SECONDS`  | engine  | `20` | Transformer audio chunks, 5–30 seconds; smaller uses less VRAM |
+| `WHISMUR_IDLE_UNLOAD_SECONDS` | engine | `300`  | Free model VRAM after N idle seconds (0 = never) |
 
 ## REST API
 
-Interactive docs at `/docs`. Summary:
+Served by the Bun server. Errors are JSON `{"detail": "..."}`.
 
-| Method | Path                          | Description                              |
-| ------ | ----------------------------- | ---------------------------------------- |
-| GET    | `/api/system/health`          | Health check                             |
-| GET    | `/api/system/gpu`             | GPU availability / device count          |
-| GET    | `/api/models`                 | List models + download status            |
-| POST   | `/api/models/{name}/download` | Start downloading a model                |
-| DELETE | `/api/models/{name}`          | Delete a downloaded model                |
-| POST   | `/api/tasks`                  | Create a task (multipart: file or url)   |
-| GET    | `/api/tasks`                  | List all tasks                           |
-| GET    | `/api/tasks/{id}`             | Get one task (status + progress)         |
-| GET    | `/api/tasks/{id}/download`    | Download the result file                 |
-| POST   | `/api/tasks/{id}/cancel`      | Stop/abandon a running task              |
-| DELETE | `/api/tasks/{id}`             | Delete a task and its files              |
-| GET    | `/api/events`                 | SSE stream of live task/model updates    |
+| Method | Path                              | Description                               |
+| ------ | --------------------------------- | ----------------------------------------- |
+| GET    | `/api/system/health`              | Health check                              |
+| GET    | `/api/system/gpu`                 | GPU availability / device count           |
+| GET    | `/api/models`                     | List models + download status             |
+| POST   | `/api/models/{name}/download`     | Start downloading a model                 |
+| DELETE | `/api/models/{name}`              | Delete a downloaded model                 |
+| POST   | `/api/tasks`                      | Create a task from a URL (JSON)           |
+| POST   | `/api/tasks/upload`               | Create a task from a file (raw body)      |
+| GET    | `/api/tasks`                      | List all tasks                            |
+| GET    | `/api/tasks/{id}`                 | Get one task (status + progress)          |
+| PATCH  | `/api/tasks/{id}`                 | Rename (`{"title": "..."}`)               |
+| POST   | `/api/tasks/{id}/cancel`          | Stop a task in progress                   |
+| DELETE | `/api/tasks/{id}`                 | Delete a task, its transcript and audio   |
+| GET    | `/api/tasks/{id}/transcript`      | Timed segments `[{start, end, text, speaker}]` |
+| GET    | `/api/tasks/{id}/export/{format}` | Download as `txt`, `srt` or `vtt`         |
+| GET    | `/api/tasks/{id}/audio`           | Stream the audio (Range supported); `?download` to save it |
+| GET    | `/api/events`                     | SSE stream of live task/model updates     |
+
+Task status moves through `preparing` (fetching the source and storing its
+audio), `queued`, `running`, then `completed`, `failed` or `cancelled`.
 
 ### Creating a task
 
 ```bash
-# From a file
-curl -F source_type=upload -F model=large-v3 -F output_format=srt \
-     -F file=@talk.mp3 http://localhost:8000/api/tasks
+# From a file: options go in the query string, the file is the request body
+curl --data-binary @talk.mp4 \
+     'http://localhost:8000/api/tasks/upload?model=large-v3&filename=talk.mp4'
 
 # From a URL (any yt-dlp supported site)
-curl -F source_type=url -F model=large-v3 -F output_format=vtt \
-     -F url='https://www.youtube.com/watch?v=...' http://localhost:8000/api/tasks
+curl -H 'content-type: application/json' \
+     -d '{"url": "https://www.youtube.com/watch?v=...", "model": "large-v3"}' \
+     http://localhost:8000/api/tasks
 ```
 
-Language is auto-detected by default; pass `-F language=en` to force one.
+Language is auto-detected by default; pass `language=en` (query) or
+`"language": "en"` (JSON) to force one. Omit `model` to use the default.
 
 ### Speaker labels
 
 Download **pyannote-segmentation-3.0** and **3dspeaker-eres2net** from **Models**,
-then check **Add speaker labels** when creating a task. API clients can send
-`-F speaker_labels=true`. Qwen also needs **qwen3-forced-aligner-0.6b** for
-labeled TXT, with the same alignment languages as SRT/VTT.
+then check **Add speaker labels** when creating a task. API clients can pass
+`speaker_labels=true`. Qwen also needs **qwen3-forced-aligner-0.6b**, with the
+same alignment languages listed below.
 
 Speaker detection runs on the GPU before the ASR model loads. Labels such as `Speaker 1` are
 assigned in order of first appearance in the transcript and are specific to
@@ -146,21 +176,24 @@ checkpoints use native Transformers 5.16.0; the separate `qwen-asr`, NeMo, vLLM,
 and FlashAttention packages are not required.
 The optional Qwen alignment checkpoint runs through the same Transformers runtime.
 
-- **Qwen3-ASR:** TXT, plus SRT/VTT when **qwen3-forced-aligner-0.6b** is downloaded
-  from Models. Both ASR sizes share this checkpoint. Transcription runs first;
-  ASR weights are released before the aligner loads, keeping one GPU model at a
-  time. The second pass supplies word timestamps, grouped into readable cues
-  with the original punctuation and Chinese spacing preserved. It adds loading
-  and processing time; aligned jobs unload both models when finished.
-  This app enables alignment for English, Chinese, Cantonese, French, German,
-  Italian, Portuguese, Russian and Spanish. Japanese/Korean alignment would need
-  extra tokenizers and is not enabled. Other Qwen languages remain available in
-  TXT. Unsupported/unknown auto-detected languages fail clearly for subtitles.
-  Alignment times the recognized text; it cannot recover speech omitted by ASR.
-- **Parakeet:** TXT/SRT/VTT with native token timings grouped into cues; automatic
-  language selection only. It does not expose a detected language label here.
-- **Granite:** English-only TXT. The Apache-2.0 model is used, not the NC variant.
-- Language confidence is `null` when the backend does not provide a score.
+- **Qwen3-ASR:** without the aligner, each ~20 second chunk becomes one timed
+  segment. Once **qwen3-forced-aligner-0.6b** is downloaded from Models, every
+  Qwen task uses it automatically. Both ASR sizes share this checkpoint.
+  Transcription runs first; ASR weights are released before the aligner loads,
+  keeping one GPU model at a time. The second pass supplies word timestamps,
+  grouped into readable cues with the original punctuation and Chinese spacing
+  preserved. It adds loading and processing time; aligned jobs unload both
+  models when finished. This app enables alignment for English, Chinese,
+  Cantonese, French, German, Italian, Portuguese, Russian and Spanish.
+  Japanese/Korean alignment would need extra tokenizers and is not enabled.
+  Chunks in other or unknown languages, or that the aligner cannot match, keep
+  chunk-level timing. Alignment times the recognized text; it cannot recover
+  speech omitted by ASR.
+- **Parakeet:** native token timings grouped into cues; automatic language
+  selection only. It does not expose a detected language label here.
+- **Granite:** English only, with chunk-level timing. The Apache-2.0 model is
+  used, not the NC variant.
+- Language confidence is `null` when the model does not provide a score.
 - The language selector offers auto-detection, English and Mandarin hints
   where supported; the API accepts other model-supported language codes. Review
   mixed-language output carefully: our Qwen smoke test omitted short Mandarin
@@ -178,8 +211,8 @@ Example Mandarin transcription:
 ```bash
 curl -X POST http://localhost:8000/api/models/qwen3-asr-0.6b/download
 # Wait until GET /api/models reports downloaded: true.
-curl -F source_type=upload -F model=qwen3-asr-0.6b -F output_format=txt \
-     -F language=zh -F file=@mandarin.wav http://localhost:8000/api/tasks
+curl --data-binary @mandarin.wav \
+     'http://localhost:8000/api/tasks/upload?model=qwen3-asr-0.6b&language=zh&filename=mandarin.wav'
 ```
 
 If CUDA runs out of memory, close other GPU workloads, use Qwen 0.6B, or lower
@@ -190,46 +223,12 @@ Memory estimates in the UI are planning estimates, not measurements or guarantee
 ## Validation
 
 ```bash
-cd backend
+bun install
+bun run typecheck
+bun run test      # server tests; needs ffmpeg
+bun run build
+cd engine
 pip install pytest httpx
 # Install both requirements files for all adapter tests.
 python -m pytest tests -q
-cd ../frontend
-npm run build
 ```
-
-Tests cover local cache completeness, failed-download retry/events, capability
-validation, bounded audio decoding, cancellation, subtitle offsets and punctuation,
-sequential ASR/aligner loading, model switching, and Mandarin output handling.
-GPU inference needs a separate smoke test with downloaded weights and
-representative English/Mandarin audio.
-
-To measure your own recordings (run from `backend`, with a writable
-`WHISMUR_DATA_DIR` and the optional runtime installed):
-
-```bash
-python scripts/benchmark_asr.py --model qwen3-asr-0.6b --audio speech.wav --download
-# Include the forced-alignment pass and display the generated subtitles:
-python scripts/benchmark_asr.py --model qwen3-asr-0.6b --audio speech.wav --output-format srt --download
-```
-
-This reports load and inference time separately and samples per-process VRAM
-with `nvidia-smi`. Sampling can miss brief peaks; it is not a hard memory limit.
-For Qwen SRT/VTT, inference time includes loading and running the aligner.
-
-The integration was smoke-tested on an RTX 3060 with all five selected checkpoints,
-including separate English/Mandarin recordings. The Docker image was not built in
-this review; its pinned CUDA Python runtime was tested locally.
-
-Qwen subtitle alignment was also tested on the RTX 3060 (2026-10-04): both ASR
-sizes generated English and Mandarin SRT/VTT with the official
-[Qwen3 Forced Aligner](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B-hf).
-Sampled process peaks were 1,906 MiB for 0.6B and 4,256 MiB for 1.7B on short
-clips. A 38.5-second mixed-language fixture produced 16 ordered subtitle cues
-across chunks, peaking at 4,350 MiB. A Mandarin upload → queued task → VTT download
-also passed. These are execution checks on small fixtures, not accuracy scores
-or guaranteed VRAM ceilings; alignment does not correct transcription mistakes.
-
-Previously downloaded verification weights can be reused for local development:
-from `backend`, run with `WHISMUR_DATA_DIR=../data/asr-verification`. They are
-outside version control and are not automatically copied into the Docker volume.

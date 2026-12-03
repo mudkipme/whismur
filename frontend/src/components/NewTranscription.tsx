@@ -13,11 +13,12 @@ import {
 
 import {
   ApiError,
-  createTask,
+  createUrlTask,
   listModels,
+  uploadTask,
   type ModelInfo,
-  type OutputFormat,
   type SourceType,
+  type Task,
 } from "@/api";
 import { Button } from "@/components/ui/button";
 import {
@@ -41,8 +42,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/format";
 
-const OUTPUT_FORMATS: OutputFormat[] = ["srt", "vtt", "txt"];
-
 const RECORDING_EXT: Record<string, string> = {
   "audio/webm": ".webm",
   "audio/ogg": ".ogg",
@@ -53,7 +52,10 @@ const RECORDING_EXT: Record<string, string> = {
 
 function recordingFileName(mimeType: string): string {
   const base = mimeType.split(";")[0].trim().toLowerCase();
-  return `recording${RECORDING_EXT[base] ?? ".webm"}`;
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}.${pad(now.getMinutes())}`;
+  return `Recording ${stamp}${RECORDING_EXT[base] ?? ".webm"}`;
 }
 
 function useModels() {
@@ -67,7 +69,6 @@ export function NewTranscription() {
   const [tab, setTab] = useState<SourceType>("upload");
   const [model, setModel] = useState<string>("");
   const [language, setLanguage] = useState("auto");
-  const [outputFormat, setOutputFormat] = useState<OutputFormat>("srt");
   const [speakerLabelsEnabled, setSpeakerLabelsEnabled] = useState(false);
 
   // Upload
@@ -99,28 +100,24 @@ export function NewTranscription() {
     (m) => m.name === model,
   );
   const needsDownload = Boolean(model) && (!selectedModelInfo?.downloaded || !selectedModelInfo.runtime_available);
-  const availableFormats = OUTPUT_FORMATS.filter((format) => selectedModelInfo?.output_formats.includes(format) ?? true);
   const supportsHint = selectedModelInfo?.supports_language_hint ?? true;
-  const supportsSpeakerLabels = selectedModelInfo?.output_formats.includes("srt");
+  const supportsSpeakerLabels = selectedModelInfo?.timestamps;
   const speakerLabels = Boolean(supportsSpeakerLabels && speakerLabelsEnabled);
-  const needsAlignment = (outputFormat !== "txt" || speakerLabels) && selectedModelInfo?.alignment_model;
-  const needsAligner = needsAlignment && !selectedModelInfo.alignment_downloaded;
+  const alignerMissing = Boolean(selectedModelInfo?.alignment_model && !selectedModelInfo.alignment_downloaded);
+  const needsAligner = speakerLabels && alignerMissing;
   const speakerModels = models.filter((m) => m.role === "diarization");
   const needsSpeakerModels = speakerLabels && (
     speakerModels.length === 0 || speakerModels.some((m) => !m.downloaded || !m.runtime_available)
   );
 
   useEffect(() => {
-    if (selectedModelInfo && !selectedModelInfo.output_formats.includes(outputFormat)) {
-      setOutputFormat(selectedModelInfo.output_formats[0]);
-    }
     if (!supportsHint || (language !== "auto" && selectedModelInfo?.languages.length && !selectedModelInfo.languages.includes(language))) {
       setLanguage("auto");
     }
-  }, [selectedModelInfo, outputFormat, supportsHint, language]);
+  }, [selectedModelInfo, supportsHint, language]);
 
   const mutation = useMutation({
-    mutationFn: createTask,
+    mutationFn: (submit: () => Promise<Task>) => submit(),
     onSuccess: () => {
       toast.success("Transcription queued");
       resetInputs();
@@ -211,30 +208,16 @@ export function NewTranscription() {
   function handleSubmit() {
     const options = {
       model,
-      output_format: outputFormat,
       speaker_labels: speakerLabels,
-      language: language === "auto" ? undefined : language,
+      language: language === "auto" ? null : language,
     };
     if (tab === "upload" && file) {
-      mutation.mutate({
-        ...options,
-        source_type: "upload",
-        file,
-        fileName: file.name,
-      });
+      mutation.mutate(() => uploadTask(file, file.name, "upload", options));
     } else if (tab === "url") {
-      mutation.mutate({
-        ...options,
-        source_type: "url",
-        url: url.trim(),
-      });
+      mutation.mutate(() => createUrlTask({ ...options, url: url.trim() }));
     } else if (tab === "microphone" && recordedBlob) {
-      mutation.mutate({
-        ...options,
-        source_type: "microphone",
-        file: recordedBlob,
-        fileName: recordingFileName(recordedBlob.type),
-      });
+      const blob = recordedBlob;
+      mutation.mutate(() => uploadTask(blob, recordingFileName(blob.type), "microphone", options));
     }
   }
 
@@ -412,58 +395,37 @@ export function NewTranscription() {
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="output-format">Output format</Label>
-            <Select
-              value={outputFormat}
-              onValueChange={(v) => setOutputFormat(v as OutputFormat)}
-            >
-              <SelectTrigger id="output-format">
-                <SelectValue />
-              </SelectTrigger>
+            <Label htmlFor="language">Language</Label>
+            <Select value={language} onValueChange={setLanguage} disabled={!supportsHint}>
+              <SelectTrigger id="language"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectGroup>
-                  {availableFormats.map((f) => (
-                    <SelectItem key={f} value={f}>
-                      {f.toUpperCase()}
+                  <SelectItem value="auto">Auto-detect</SelectItem>
+                  {[["en", "English"], ["zh", "Chinese (Mandarin)"]].map(([code, label]) => (
+                    <SelectItem key={code} value={code} disabled={Boolean(selectedModelInfo?.languages.length && !selectedModelInfo.languages.includes(code))}>
+                      {label}
                     </SelectItem>
                   ))}
                 </SelectGroup>
               </SelectContent>
             </Select>
-            {needsAligner && (
-              <p className="text-xs text-muted-foreground">
-                Download {selectedModelInfo?.alignment_model} from{" "}
-                <Link to="/models" className="underline">Models</Link> for {speakerLabels ? "speaker labels" : "subtitles"}.
-              </p>
-            )}
           </div>
         </div>
 
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="language">Language</Label>
-          <Select value={language} onValueChange={setLanguage} disabled={!supportsHint}>
-            <SelectTrigger id="language"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="auto">Auto-detect</SelectItem>
-                {[["en", "English"], ["zh", "Chinese (Mandarin)"]].map(([code, label]) => (
-                  <SelectItem key={code} value={code} disabled={Boolean(selectedModelInfo?.languages.length && !selectedModelInfo.languages.includes(code))}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          {selectedModelInfo && <p className="text-xs text-muted-foreground">{selectedModelInfo.description}</p>}
-          {needsAlignment && (
-            <p className="text-xs text-muted-foreground">
-              Alignment uses a second pass. Supported languages: {selectedModelInfo?.timestamp_languages.join(", ")}.
-            </p>
-          )}
-          {selectedModelInfo?.output_formats.length === 1 && (
-            <p className="text-xs text-muted-foreground">This model exports text only. Choose Whisper, Qwen (with aligner), or Parakeet for timed subtitles.</p>
-          )}
-        </div>
+        {selectedModelInfo && (
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p>{selectedModelInfo.description}</p>
+            {alignerMissing ? (
+              <p>
+                Download {selectedModelInfo.alignment_model} from{" "}
+                <Link to="/models" className="underline">Models</Link> for precise timestamps and speaker labels.
+              </p>
+            ) : selectedModelInfo.alignment_model ? (
+              <p>Word timing runs as a second pass for {selectedModelInfo.timestamp_languages.join(", ")}.</p>
+            ) : null}
+            {!selectedModelInfo.timestamps && <p>This model times the transcript in chunks of about 20 seconds.</p>}
+          </div>
+        )}
 
         {supportsSpeakerLabels && (
           <div className="flex flex-col gap-2">

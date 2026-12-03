@@ -1,14 +1,15 @@
-# Frontend
-frontend/node_modules
+# Node / Bun
+**/node_modules
 frontend/dist
-frontend/*.tsbuildinfo
+server/dist
+**/*.tsbuildinfo
 
 # Python
 **/__pycache__
 **/*.pyc
-backend/.venv
-backend/tests
-backend/scripts
+**/.venv
+engine/tests
+engine/scripts
 .venv
 
 # Local state / data

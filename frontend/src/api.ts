@@ -1,79 +1,19 @@
-// Typed fetch client + shared types for the Whismur backend.
-// Everything is served same-origin under /api (dev: proxied to :8000).
+// Typed fetch client for the Whismur server, served same-origin under /api.
+import type {
+  CreateUrlTask,
+  ExportFormat,
+  GpuInfo,
+  Message,
+  ModelInfo,
+  Segment,
+  Task,
+  TaskOptions,
+} from "@whismur/shared";
 
-export type TaskStatus =
-  | "queued"
-  | "downloading"
-  | "running"
-  | "completed"
-  | "failed"
-  | "cancelled";
+export type * from "@whismur/shared";
+export { ACTIVE_STATUSES, EXPORT_FORMATS } from "@whismur/shared";
 
-export type SourceType = "upload" | "url" | "microphone";
-
-export type OutputFormat = "txt" | "srt" | "vtt";
-
-export interface Task {
-  id: string;
-  status: TaskStatus;
-  source_type: SourceType;
-  source_name: string;
-  model: string;
-  output_format: OutputFormat;
-  speaker_labels: boolean;
-  language?: string | null;
-  language_probability?: number | null;
-  progress: number; // 0..1
-  audio_duration?: number | null;
-  error?: string | null;
-  created_at: string;
-  updated_at: string;
-  result_available: boolean;
-  result_url?: string | null;
-}
-
-export interface ModelInfo {
-  name: string;
-  downloaded: boolean;
-  downloading: boolean;
-  download_progress?: number | null;
-  size_bytes?: number | null;
-  download_error?: string | null;
-  engine: string;
-  description: string;
-  languages: string[];
-  supports_language_hint: boolean;
-  output_formats: OutputFormat[];
-  license: string;
-  model_url: string;
-  vram_estimate: string;
-  recommended: boolean;
-  runtime_available: boolean;
-  is_default: boolean;
-  role: "transcription" | "alignment" | "diarization";
-  alignment_model: string | null;
-  alignment_downloaded: boolean;
-  timestamp_languages: string[];
-}
-
-export interface GpuInfo {
-  available: boolean;
-  device_count: number;
-  compute_type: string;
-}
-
-export interface CreateTaskInput {
-  source_type: SourceType;
-  model: string;
-  output_format: OutputFormat;
-  speaker_labels?: boolean;
-  language?: string;
-  file?: Blob;
-  fileName?: string;
-  url?: string;
-}
-
-/** Error carrying the backend `detail` message when available. */
+/** Error carrying the server's `detail` message when available. */
 export class ApiError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -83,29 +23,24 @@ export class ApiError extends Error {
   }
 }
 
-async function parseError(res: Response): Promise<never> {
-  let detail = `${res.status} ${res.statusText}`;
-  try {
-    const body = await res.json();
-    if (body && typeof body.detail === "string") {
-      detail = body.detail;
-    } else if (body && typeof body.detail === "object") {
-      detail = JSON.stringify(body.detail);
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  if (!res.ok) {
+    let detail = `${res.status} ${res.statusText}`;
+    try {
+      const body = await res.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+      else if (body?.detail) detail = JSON.stringify(body.detail);
+    } catch {
+      // Non-JSON body; keep the status text.
     }
-  } catch {
-    // non-JSON body — keep the status text
+    throw new ApiError(detail, res.status);
   }
-  throw new ApiError(detail, res.status);
+  return (await res.json()) as T;
 }
 
-async function request<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
-  const res = await fetch(path, init);
-  if (!res.ok) return parseError(res);
-  if (res.status === 204) return undefined as T;
-  return (await res.json()) as T;
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
 }
 
 // --- Tasks ----------------------------------------------------------------
@@ -114,40 +49,49 @@ export function listTasks(): Promise<Task[]> {
   return request<Task[]>("/api/tasks");
 }
 
-export function createTask(
-  input: CreateTaskInput,
-): Promise<{ id: string; status: TaskStatus }> {
-  const form = new FormData();
-  form.append("source_type", input.source_type);
-  form.append("model", input.model);
-  form.append("output_format", input.output_format);
-  if (input.speaker_labels) form.append("speaker_labels", "true");
-  if (input.language) form.append("language", input.language);
-  if (input.file) {
-    form.append("file", input.file, input.fileName ?? "audio");
-  }
-  if (input.url) form.append("url", input.url);
+export function createUrlTask(input: CreateUrlTask): Promise<Task> {
+  return request<Task>("/api/tasks", json("POST", input));
+}
 
-  return request<{ id: string; status: TaskStatus }>("/api/tasks", {
+export function uploadTask(
+  file: Blob,
+  fileName: string,
+  source: "upload" | "microphone",
+  options: TaskOptions,
+): Promise<Task> {
+  const params = new URLSearchParams({ filename: fileName, source });
+  if (options.model) params.set("model", options.model);
+  if (options.language) params.set("language", options.language);
+  if (options.speaker_labels) params.set("speaker_labels", "true");
+  return request<Task>(`/api/tasks/upload?${params}`, {
     method: "POST",
-    body: form,
+    headers: { "content-type": "application/octet-stream" },
+    body: file,
   });
 }
 
-export function cancelTask(id: string): Promise<{ message: string }> {
-  return request<{ message: string }>(`/api/tasks/${id}/cancel`, {
-    method: "POST",
-  });
+export function renameTask(id: string, title: string): Promise<Task> {
+  return request<Task>(`/api/tasks/${id}`, json("PATCH", { title }));
 }
 
-export function deleteTask(id: string): Promise<{ message: string }> {
-  return request<{ message: string }>(`/api/tasks/${id}`, {
-    method: "DELETE",
-  });
+export function cancelTask(id: string): Promise<Message> {
+  return request<Message>(`/api/tasks/${id}/cancel`, { method: "POST" });
 }
 
-export function downloadUrl(task: Task): string {
-  return task.result_url ?? `/api/tasks/${task.id}/download`;
+export function deleteTask(id: string): Promise<Message> {
+  return request<Message>(`/api/tasks/${id}`, { method: "DELETE" });
+}
+
+export function getTranscript(id: string): Promise<Segment[]> {
+  return request<Segment[]>(`/api/tasks/${id}/transcript`);
+}
+
+export function exportUrl(id: string, format: ExportFormat): string {
+  return `/api/tasks/${id}/export/${format}`;
+}
+
+export function audioDownloadUrl(task: Task): string | null {
+  return task.audio_url ? `${task.audio_url}?download` : null;
 }
 
 // --- Models ---------------------------------------------------------------
@@ -156,18 +100,12 @@ export function listModels(): Promise<ModelInfo[]> {
   return request<ModelInfo[]>("/api/models");
 }
 
-export function downloadModel(name: string): Promise<{ message: string }> {
-  return request<{ message: string }>(
-    `/api/models/${encodeURIComponent(name)}/download`,
-    { method: "POST" },
-  );
+export function downloadModel(name: string): Promise<Message> {
+  return request<Message>(`/api/models/${encodeURIComponent(name)}/download`, { method: "POST" });
 }
 
-export function deleteModel(name: string): Promise<{ message: string }> {
-  return request<{ message: string }>(
-    `/api/models/${encodeURIComponent(name)}`,
-    { method: "DELETE" },
-  );
+export function deleteModel(name: string): Promise<Message> {
+  return request<Message>(`/api/models/${encodeURIComponent(name)}`, { method: "DELETE" });
 }
 
 // --- System ---------------------------------------------------------------

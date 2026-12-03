@@ -2,9 +2,9 @@
 __pycache__/
 *.pyc
 .venv/
-backend/.venv/
+engine/.venv/
 
-# Node / frontend
+# Node / Bun
 node_modules/
 dist/
 dist-ssr/

@@ -108,14 +108,14 @@ function ModelRow({
           {model.is_default && <Badge variant="outline">Default</Badge>}
           {model.downloaded && <Badge variant="secondary">Downloaded</Badge>}
           <Badge variant="outline">
-            {model.role === "alignment" ? "Word alignment" : model.role === "diarization" ? "Speaker detection" : model.output_formats.join(" / ").toUpperCase()}
+            {model.role === "alignment" ? "Word alignment" : model.role === "diarization" ? "Speaker detection" : model.timestamps ? "Timed segments" : "Coarse timing"}
           </Badge>
           <Badge variant="outline">{model.license}</Badge>
         </div>
         <p className="text-sm text-muted-foreground">{model.vram_estimate}</p>
         {model.alignment_model && (
           <p className="text-sm text-muted-foreground">
-            Subtitles and speaker labels require {model.alignment_model}: {model.alignment_downloaded ? "ready" : "download below"}.
+            Precise timestamps and speaker labels require {model.alignment_model}: {model.alignment_downloaded ? "ready" : "download below"}.
           </p>
         )}
         {model.role !== "diarization" && (
@@ -128,7 +128,7 @@ function ModelRow({
         </a>
         {!model.runtime_available && (
           <p className="text-sm text-muted-foreground">
-            {model.role === "diarization" ? "Requires the CUDA sherpa-onnx wheel from the backend requirements." : "Requires the optional Transformers runtime. See the README setup instructions."}
+            {model.role === "diarization" ? "Requires the CUDA sherpa-onnx wheel from the engine requirements." : "Requires the optional Transformers runtime. See the README setup instructions."}
           </p>
         )}
         {model.download_error && <p role="alert" className="text-sm text-destructive">{model.download_error}</p>}
