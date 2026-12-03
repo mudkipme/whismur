@@ -2,6 +2,10 @@
 
 Whismur runs on your own machine as a single Docker container. Audio is transcribed locally on your NVIDIA GPU; nothing leaves your network unless you connect an AI provider for summaries, mind maps or chat.
 
+::: tip Looking for iPhone & iPad?
+Whismur is also available as a standalone iPhone and iPad app that transcribes on device with Apple Speech—no server or GPU required. Join the beta on [TestFlight](https://testflight.apple.com/join/Sr8vSe5b) or see [iPhone & iPad app](./ios) for features and how it compares with the web app.
+:::
+
 ## Requirements
 
 - An **NVIDIA GPU**. 4–8 GB of VRAM covers the recommended models; see [Choosing a model](./models).
@@ -24,7 +28,7 @@ Save this as `compose.yaml`:
 ```yaml
 services:
   whismur:
-    image: ghcr.io/mudkip/whismur:latest
+    image: ghcr.io/mudkipme/whismur:latest
     container_name: whismur
     ports:
       - "8000:8000"
@@ -55,7 +59,7 @@ docker compose up -d
 docker run -d --name whismur --gpus all \
   -p 8000:8000 -v whismur-data:/data \
   --restart unless-stopped \
-  ghcr.io/mudkip/whismur:latest
+  ghcr.io/mudkipme/whismur:latest
 ```
 
 Open <http://localhost:8000>.

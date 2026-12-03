@@ -1,10 +1,10 @@
 import { defineConfig } from "vitepress";
 
-const repo = "https://github.com/mudkip/whismur";
+const repo = "https://github.com/mudkipme/whismur";
 
 export default defineConfig({
   title: "Whismur",
-  description: "Self-hosted, GPU-accelerated transcription with AI summaries, mind maps and chat.",
+  description: "Private transcription on your own GPU or iPhone & iPad, with AI summaries, mind maps and chat.",
   base: process.env.DOCS_BASE || "/",
   cleanUrls: true,
   lastUpdated: true,
@@ -16,7 +16,8 @@ export default defineConfig({
   themeConfig: {
     logo: "/logo.svg",
     nav: [
-      { text: "Guide", link: "/guide/getting-started", activeMatch: "/guide/" },
+      { text: "Guide", link: "/guide/getting-started", activeMatch: "/guide/(?!ios$)" },
+      { text: "iPhone & iPad", link: "/guide/ios" },
       { text: "Reference", link: "/reference/configuration", activeMatch: "/reference/" },
     ],
     sidebar: [
@@ -24,6 +25,7 @@ export default defineConfig({
         text: "Guide",
         items: [
           { text: "Getting started", link: "/guide/getting-started" },
+          { text: "iPhone & iPad app", link: "/guide/ios" },
           { text: "Transcribing", link: "/guide/transcribing" },
           { text: "Reading and exporting", link: "/guide/transcriptions" },
           { text: "Choosing a model", link: "/guide/models" },

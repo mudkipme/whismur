@@ -60,7 +60,7 @@ docker build -t whismur .
 docker run --gpus all -p 8000:8000 -v whismur-data:/data whismur
 ```
 
-`docker compose up --build` builds from source with the bundled `docker-compose.yaml`. Pushes to `main` publish `ghcr.io/mudkip/whismur:latest`, and `v*` tags publish a matching image tag.
+`docker compose up --build` builds from source with the bundled `docker-compose.yaml`. Pushes to `main` publish `ghcr.io/mudkipme/whismur:latest`, and `v*` tags publish a matching image tag.
 
 ## Documentation
 

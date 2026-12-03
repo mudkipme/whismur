@@ -21,7 +21,7 @@ With Compose, set them under `environment`:
 ```yaml
 services:
   whismur:
-    image: ghcr.io/mudkip/whismur:latest
+    image: ghcr.io/mudkipme/whismur:latest
     environment:
       WHISMUR_CHUNK_SECONDS: 10
       OPENROUTER_API_KEY: sk-or-...

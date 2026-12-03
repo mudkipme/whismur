@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: ghcr.io/mudkip/whismur:latest
+    image: ghcr.io/mudkipme/whismur:latest
     container_name: whismur
     ports:
       - "8000:8000"

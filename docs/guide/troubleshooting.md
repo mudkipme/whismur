@@ -38,4 +38,4 @@ If a provider's sign-in redirects to a `localhost` page that won't load, copy th
 
 ## Still stuck?
 
-Open an [issue on GitHub](https://github.com/mudkip/whismur/issues) with what you tried and the container logs (`docker logs whismur`).
+Open an [issue on GitHub](https://github.com/mudkipme/whismur/issues) with what you tried and the container logs (`docker logs whismur`).

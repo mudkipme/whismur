@@ -38,7 +38,7 @@ Use the **⋯** menu to rename a transcription or delete it. Deleting removes th
 
 ## On your phone
 
-Whismur works in mobile browsers, and you can add it to your home screen as an app.
+The self-hosted web app works in mobile browsers, and you can add it to your home screen as an app. If you'd prefer a standalone native app with background recording, Voice Memos sharing and on-device Apple Speech transcription, try the [iPhone & iPad app](./ios) on [TestFlight](https://testflight.apple.com/join/Sr8vSe5b).
 
 <img class="screenshot light-only" src="/screenshots/mobile-transcript-light.webp" alt="A transcription on a phone" width="320">
 <img class="screenshot dark-only" src="/screenshots/mobile-transcript-dark.webp" alt="A transcription on a phone" width="320">
