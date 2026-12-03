@@ -27,4 +27,6 @@ data/
 .agents
 .claude
 skills-lock.json
-docs/
+
+# Docs
+docs/.vitepress/cache/

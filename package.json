@@ -1,7 +1,12 @@
 {
   "name": "whismur",
   "private": true,
-  "workspaces": ["shared", "server", "frontend"],
+  "license": "MIT",
+  "workspaces": [
+    "shared",
+    "server",
+    "frontend"
+  ],
   "scripts": {
     "dev": "bun run --filter '@whismur/server' --filter '@whismur/frontend' dev",
     "build": "bun run --filter '@whismur/frontend' build",

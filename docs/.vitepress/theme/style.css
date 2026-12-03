@@ -1,0 +1,51 @@
+:root {
+  --vp-c-brand-1: #5935a8;
+  --vp-c-brand-2: #6b46c1;
+  --vp-c-brand-3: #633cb4;
+  --vp-c-brand-soft: rgba(99, 60, 180, 0.12);
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #5935a8 20%, #b06ad8);
+  --vp-home-hero-image-background-image: linear-gradient(135deg, #d28aef55, #5935a855);
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+.dark {
+  --vp-c-brand-1: #c4adf7;
+  --vp-c-brand-2: #b598f2;
+  --vp-c-brand-3: #8f6ad8;
+  --vp-c-brand-soft: rgba(181, 152, 242, 0.16);
+
+  --vp-home-hero-name-background: linear-gradient(120deg, #c4adf7 20%, #e1c1ff);
+}
+
+/* Screenshots come in a light and a dark variant; show the one matching the theme. */
+.dark .light-only,
+html:not(.dark) .dark-only {
+  display: none;
+}
+
+.vp-doc img.screenshot {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+}
+
+.home-screenshot {
+  max-width: 1152px;
+  margin: 0 auto;
+  padding: 0 24px 64px;
+}
+
+.home-screenshot img {
+  width: 100%;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.12);
+}
+
+@media (min-width: 640px) {
+  .home-screenshot {
+    padding: 0 48px 96px;
+  }
+}
