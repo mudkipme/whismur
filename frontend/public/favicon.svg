@@ -1,11 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
-  <rect width="32" height="32" rx="7" fill="#0f172a"/>
-  <g stroke="#f8fafc" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M6 14v4"/>
-    <path d="M10 10v12"/>
-    <path d="M14 6v20"/>
-    <path d="M18 12v8"/>
-    <path d="M22 9v14"/>
-    <path d="M26 14v4"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <clipPath id="icon-clip">
+      <rect width="1024" height="1024" rx="224"/>
+    </clipPath>
+    <linearGradient id="midnight" x1="92" y1="26" x2="896" y2="1034" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5935A8"/>
+      <stop offset=".55" stop-color="#452783"/>
+      <stop offset="1" stop-color="#25163F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="302" cy="214" r="603" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D28AEF" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#D28AEF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="disc" x1="252" y1="252" x2="772" y2="772" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E1C1FF" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#E1C1FF" stop-opacity=".01"/>
+    </linearGradient>
+    <linearGradient id="ring-inner" x1="252" y1="252" x2="772" y2="772" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F3E2FF" stop-opacity=".24"/>
+      <stop offset="1" stop-color="#E1C1FF" stop-opacity=".06"/>
+    </linearGradient>
+    <linearGradient id="ring-outer" x1="196" y1="196" x2="828" y2="828" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E1C1FF" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#E1C1FF" stop-opacity=".03"/>
+    </linearGradient>
+    <linearGradient id="pearl" x1="0" y1="349" x2="0" y2="677" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFF5FD"/>
+      <stop offset="1" stop-color="#E5CDFF"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#icon-clip)">
+    <rect id="Background" width="1024" height="1024" fill="url(#midnight)"/>
+    <rect id="Light" width="1024" height="1024" fill="url(#glow)"/>
+    <g id="Echo">
+      <circle cx="512" cy="512" r="368" fill="url(#disc)" stroke="url(#ring-inner)" stroke-width="4"/>
+      <circle cx="512" cy="512" r="446" fill="none" stroke="url(#ring-outer)" stroke-width="3.5"/>
+    </g>
+    <g id="Waveform-and-transcript" fill="none" stroke="url(#pearl)" stroke-width="58" stroke-linecap="round" stroke-linejoin="round">
+      <path id="Voice-to-text" d="M232 512H278C311 512 324 382 357 382C391 382 407 642 441 642C473 642 486 512 523 512H786"/>
+      <path id="Top-line" d="M554 382H786"/>
+      <path id="Bottom-line" d="M554 642H724"/>
+    </g>
   </g>
 </svg>

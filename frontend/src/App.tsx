@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
-import { AudioLines, Boxes, FileText, ListChecks, Sparkles } from "lucide-react";
+import { Boxes, FileText, ListChecks, Sparkles } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useEventStream } from "@/hooks/useEventStream";
@@ -49,7 +49,7 @@ export default function App() {
       <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
           <div className="flex items-center gap-2">
-            <AudioLines className="h-6 w-6 text-primary" />
+            <img src="/favicon.svg" alt="" className="h-7 w-7 shrink-0" />
             <span className="text-lg font-semibold tracking-tight">
               Whismur
             </span>
