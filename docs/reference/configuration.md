@@ -11,6 +11,7 @@ Whismur is configured with environment variables. The defaults suit most setups;
 | `WHISMUR_COMPUTE_TYPE` | `int8_float16` | CTranslate2 compute type for Whisper models, such as `float16` or `int8_float16` |
 | `WHISMUR_CHUNK_SECONDS` | `20` | Audio chunk length for Qwen, Parakeet and Granite, 5–30 seconds. Smaller uses less VRAM |
 | `WHISMUR_IDLE_UNLOAD_SECONDS` | `300` | Unload the model from the GPU after this many idle seconds. `0` keeps it loaded |
+| `WHISMUR_VRAM_WAIT_SECONDS` | `600` | How long a transcription waits for enough free VRAM to load its model before failing |
 | `WHISMUR_ENGINE_URL` | `http://127.0.0.1:8001` | Where the server reaches the transcription engine; only relevant outside Docker |
 | `WHISMUR_STATIC_DIR` | `frontend/dist` | Built web app to serve |
 

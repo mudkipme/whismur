@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { serializeTask, type TaskStore, type TaskUpdate } from "./db";
 import type { EngineClient } from "./engine";
 import type { EventHub } from "./events";
+import type { GpuHold, GpuLock } from "./gpu";
 import { downloadUrl, storeAudio } from "./media";
 
 /** Runs each task: fetch the source, store its audio, transcribe on the engine. */
@@ -14,6 +15,7 @@ export class Pipeline {
     private readonly engine: EngineClient,
     private readonly hub: EventHub,
     private readonly mediaDir: string,
+    private readonly gpu: GpuLock,
   ) {}
 
   /** `source` is the uploaded file; URL tasks download theirs. */
@@ -53,6 +55,7 @@ export class Pipeline {
     const update = (fields: TaskUpdate) => {
       if (!signal.aborted) this.update(id, fields);
     };
+    let gpu: GpuHold | undefined;
     try {
       const task = this.store.get(id);
       if (!task) return;
@@ -66,6 +69,7 @@ export class Pipeline {
       const audio = await storeAudio(source, this.mediaDir, id, signal);
       update({ audio_file: audio.file, duration: audio.duration });
 
+      gpu = await this.gpu.acquire("transcription", signal, () => update({ status: "queued", progress: 0 }));
       const events = this.engine.run(
         {
           id,
@@ -106,6 +110,7 @@ export class Pipeline {
       if (signal.aborted) return;
       update({ status: "failed", error: error instanceof Error ? error.message : String(error) });
     } finally {
+      gpu?.release();
       if (signal.aborted) {
         await this.removeMedia(id);
         this.update(id, { audio_file: null });

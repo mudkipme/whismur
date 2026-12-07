@@ -24,6 +24,13 @@ export function aiRoutes({ providers, logins, templates, hub }: Services) {
     return c.json({ message: "Endpoint removed" });
   });
 
+  app.patch("/providers/:id", async (c) => {
+    const input = await body<{ local: boolean }>(c.req);
+    providers.setLocal(c.req.param("id"), input?.local === true);
+    changed();
+    return c.json({ message: "Endpoint updated" });
+  });
+
   app.post("/providers/:id/refresh", async (c) => {
     await providers.refresh(c.req.param("id"));
     changed();

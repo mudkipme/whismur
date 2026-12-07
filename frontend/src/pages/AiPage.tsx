@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Copy, KeyRound, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Unplug } from "lucide-react";
+import { Copy, Cpu, KeyRound, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Search, Trash2, Unplug } from "lucide-react";
 
 import {
   addCustomProvider,
@@ -14,6 +14,7 @@ import {
   listTemplates,
   refreshProviderModels,
   removeCustomProvider,
+  setProviderLocal,
   startLogin,
   updateTemplate,
   type AiAuthType,
@@ -27,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -74,6 +76,11 @@ function ProviderRow({ provider, onLogin }: { provider: AiProvider; onLogin: (pr
     mutationFn: () => removeCustomProvider(provider.id),
     onSuccess: invalidate,
     onError: errorToast("Remove failed"),
+  });
+  const setLocal = useMutation({
+    mutationFn: (local: boolean) => setProviderLocal(provider.id, local),
+    onSuccess: invalidate,
+    onError: errorToast("Update failed"),
   });
 
   const custom = provider.base_url !== null;
@@ -126,6 +133,9 @@ function ProviderRow({ provider, onLogin }: { provider: AiProvider; onLogin: (pr
                 <DropdownMenuItem onSelect={() => onLogin(provider, "api_key")}>
                   <KeyRound /> Change API key
                 </DropdownMenuItem>
+                <DropdownMenuCheckboxItem checked={provider.local} onCheckedChange={(checked) => setLocal.mutate(checked)}>
+                  <Cpu /> Local LLM
+                </DropdownMenuCheckboxItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => setRemoving(true)}>
                   <Trash2 /> Remove
@@ -157,8 +167,9 @@ function AddEndpointDialog({ onOpenChange }: { onOpenChange: (open: boolean) => 
   const [name, setName] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
+  const [local, setLocal] = useState(false);
   const add = useMutation({
-    mutationFn: () => addCustomProvider({ name, base_url: baseUrl, api_key: apiKey }),
+    mutationFn: () => addCustomProvider({ name, base_url: baseUrl, api_key: apiKey, local }),
     onSuccess: () => {
       invalidate();
       onOpenChange(false);
@@ -190,6 +201,13 @@ function AddEndpointDialog({ onOpenChange }: { onOpenChange: (open: boolean) => 
           <div className="space-y-2">
             <Label htmlFor="endpoint-key">API key</Label>
             <Input id="endpoint-key" type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="Optional" />
+          </div>
+          <div className="space-y-1">
+            <Label className="flex items-center gap-2">
+              <input type="checkbox" className="size-4 accent-primary" checked={local} onChange={(e) => setLocal(e.target.checked)} />
+              Local LLM
+            </Label>
+            <p className="text-xs text-muted-foreground">Takes turns with transcriptions on this GPU, unloading the transcription model first.</p>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

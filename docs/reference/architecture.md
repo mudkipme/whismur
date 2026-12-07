@@ -21,7 +21,7 @@ browser ──HTTP/SSE──▶ server (Bun, :8000) ──HTTP──▶ engine (
 ## A transcription, step by step
 
 1. The server stores the upload or downloads the link, then keeps just the audio track. Audio browsers can play is copied as is; anything else becomes AAC.
-2. The task is queued and sent to the engine, which loads the model if needed. Only one model is in GPU memory at a time.
+2. The task is queued and sent to the engine, which loads the model if needed. Only one model is in GPU memory at a time, and the engine waits for enough free VRAM before loading one.
 3. With speaker labels, speaker detection runs on the whole recording first.
 4. Whisper transcribes with its own timestamps. The Transformer models (Qwen, Parakeet, Granite) decode the audio to a temporary file and work through it in chunks of about 20 seconds, preferring quiet moments as split points.
 5. For Qwen with the aligner, the ASR model is unloaded, then the aligner adds word timestamps that are grouped into readable cues.
@@ -38,5 +38,7 @@ The model gets the transcript through tools rather than in its prompt:
 - `read_transcript` pages through segments (`offset`, `limit`, at most 30 at a time).
 - `search_transcript` finds segments by word or phrase.
 - `write_mindmap` returns a mind map as structured JSON, which the app draws as it arrives.
+
+Requests to an endpoint marked as a local LLM take turns with transcriptions: the server holds them until no transcription is running or queued, asks the engine to unload its model, and keeps new transcriptions waiting until each summary, mind map or answer settles.
 
 Summaries and mind maps are nudged to read every segment before finishing. Citations in an answer refer to segment numbers; the server checks that each one points at a segment the model actually read before the answer is shown.

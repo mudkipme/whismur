@@ -88,6 +88,11 @@ export class EngineClient {
     yield* readLines<EngineEvent>(response.body, JSON.parse);
   }
 
+  /** Unload the engine's model, after any job it is still finishing. */
+  async releaseVram(): Promise<void> {
+    await this.fetch("/system/release-vram", { method: "POST" }).catch(() => undefined);
+  }
+
   async cancel(id: string): Promise<void> {
     await this.fetch(`/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" }).catch(() => undefined);
   }

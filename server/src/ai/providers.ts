@@ -1,12 +1,22 @@
 import type { Database } from "bun:sqlite";
 import { HTTPException } from "hono/http-exception";
-import { createProvider, type Model, type MutableModels, type Provider } from "@earendil-works/pi-ai";
+import {
+  type Api,
+  type AssistantMessageEventStream,
+  createProvider,
+  lazyStream,
+  type Model,
+  type MutableModels,
+  type Provider,
+  type ProviderStreams,
+} from "@earendil-works/pi-ai";
 import { setBedrockProviderModule } from "@earendil-works/pi-ai/api/bedrock-converse-stream.lazy";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { bedrockProviderModule } from "@earendil-works/pi-ai/bedrock-provider";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AiModel, AiProvider, CustomProviderInput } from "@whismur/shared";
+import type { GpuLock } from "../gpu";
 import type { SqliteCredentialStore } from "./credentials";
 
 // Embedded statically so the single-file server bundle carries every provider.
@@ -21,6 +31,7 @@ interface CustomProviderRow {
   id: string;
   name: string;
   base_url: string;
+  local: number;
 }
 
 interface ListedModel {
@@ -29,7 +40,27 @@ interface ListedModel {
   max_model_len?: number;
 }
 
-function customProvider({ id, name, base_url: baseUrl }: CustomProviderRow): Provider {
+/** Run each request only while the GPU is not transcribing, when `isLocal` says the endpoint shares it. */
+function gpuGated(api: ProviderStreams, gpu: GpuLock, isLocal: () => boolean): ProviderStreams {
+  const gate = (model: Model<Api>, signal: AbortSignal | undefined, start: () => AssistantMessageEventStream) =>
+    lazyStream(
+      model,
+      async () => {
+        const hold = isLocal() ? await gpu.acquire("llm", signal) : undefined;
+        const inner = start();
+        if (hold) void inner.result().finally(() => hold.release());
+        return inner;
+      },
+      undefined,
+      signal,
+    );
+  return {
+    stream: (model, context, options) => gate(model, options?.signal, () => api.stream(model, context, options)),
+    streamSimple: (model, context, options) => gate(model, options?.signal, () => api.streamSimple(model, context, options)),
+  };
+}
+
+function customProvider({ id, name, base_url: baseUrl }: CustomProviderRow, api: ProviderStreams): Provider {
   const model = (entry: ListedModel): Model<"openai-completions"> => ({
     id: entry.id,
     name: entry.id,
@@ -72,7 +103,7 @@ function customProvider({ id, name, base_url: baseUrl }: CustomProviderRow): Pro
       const body = (await response.json()) as { data?: ListedModel[] };
       return (body.data ?? []).filter((entry) => typeof entry?.id === "string").map(model);
     },
-    api: openAICompletionsApi(),
+    api,
   });
 }
 
@@ -84,9 +115,10 @@ export class AiProviders {
   constructor(
     private readonly db: Database,
     private readonly credentials: SqliteCredentialStore,
+    private readonly gpu: GpuLock,
   ) {
     this.models = builtinModels({ credentials });
-    for (const row of this.customRows()) this.models.setProvider(customProvider(row));
+    for (const row of this.customRows()) this.models.setProvider(this.customProvider(row));
     this.ready = this.models.refresh({ signal: AbortSignal.timeout(15_000) }).then(
       () => undefined,
       () => undefined,
@@ -94,11 +126,25 @@ export class AiProviders {
   }
 
   private customRows(): CustomProviderRow[] {
-    return this.db.query<CustomProviderRow, []>("SELECT id, name, base_url FROM ai_custom_providers ORDER BY created_at").all();
+    return this.db.query<CustomProviderRow, []>("SELECT id, name, base_url, local FROM ai_custom_providers ORDER BY created_at").all();
   }
 
   private customRow(id: string): CustomProviderRow | null {
-    return this.db.query<CustomProviderRow, [string]>("SELECT id, name, base_url FROM ai_custom_providers WHERE id = ?").get(id);
+    return this.db.query<CustomProviderRow, [string]>("SELECT id, name, base_url, local FROM ai_custom_providers WHERE id = ?").get(id);
+  }
+
+  private customProvider(row: CustomProviderRow): Provider {
+    return customProvider(row, gpuGated(openAICompletionsApi(), this.gpu, () => this.isLocal(row.id)));
+  }
+
+  /** Whether the provider is a local LLM that shares the GPU with transcriptions. */
+  isLocal(id: string): boolean {
+    return Boolean(this.customRow(id)?.local);
+  }
+
+  setLocal(id: string, local: boolean): void {
+    if (!this.customRow(id)) throw new HTTPException(404, { message: "Only added endpoints can be local." });
+    this.db.query("UPDATE ai_custom_providers SET local = ? WHERE id = ?").run(local ? 1 : 0, id);
   }
 
   provider(id: string): Provider {
@@ -127,6 +173,7 @@ export class AiProviders {
           configured: check ? { type: check.type, source: check.source ?? null, stored: stored.has(provider.id) } : null,
           model_count: this.models.getModels(provider.id).length,
           base_url: custom.get(provider.id)?.base_url ?? null,
+          local: Boolean(custom.get(provider.id)?.local),
         };
       }),
     );
@@ -168,6 +215,7 @@ export class AiProviders {
     const name = typeof input?.name === "string" ? input.name.trim().slice(0, 100) : "";
     const baseUrl = typeof input?.base_url === "string" ? input.base_url.trim().replace(/\/+$/, "") : "";
     const apiKey = typeof input?.api_key === "string" ? input.api_key.trim() : "";
+    const local = input?.local === true;
     if (!name) throw new HTTPException(400, { message: "A name is required." });
     if (!/^https?:\/\/[^\s/]+/i.test(baseUrl)) throw new HTTPException(400, { message: "An http(s) base URL is required." });
 
@@ -175,12 +223,12 @@ export class AiProviders {
     let id = `${CUSTOM_PREFIX}${slug}`;
     for (let n = 2; this.models.getProvider(id); n++) id = `${CUSTOM_PREFIX}${slug}-${n}`;
 
-    const row = { id, name, base_url: baseUrl };
+    const row = { id, name, base_url: baseUrl, local: local ? 1 : 0 };
     this.db
-      .query("INSERT INTO ai_custom_providers (id, name, base_url, created_at) VALUES (?, ?, ?, ?)")
-      .run(id, name, baseUrl, new Date().toISOString());
+      .query("INSERT INTO ai_custom_providers (id, name, base_url, local, created_at) VALUES (?, ?, ?, ?, ?)")
+      .run(id, name, baseUrl, row.local, new Date().toISOString());
     if (apiKey) await this.credentials.modify(id, async () => ({ type: "api_key", key: apiKey }));
-    this.models.setProvider(customProvider(row));
+    this.models.setProvider(this.customProvider(row));
     await this.models.refresh({ providers: [id], force: true, signal: AbortSignal.timeout(15_000) });
     return id;
   }

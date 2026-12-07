@@ -17,6 +17,7 @@ import {
 import { SqliteStorage } from "@earendil-works/pi-durable/storage/sqlite";
 import type { SummaryUsage } from "@whismur/shared";
 import type { TaskStore } from "../db";
+import type { GpuLock } from "../gpu";
 import type { AiProviders } from "./providers";
 import { mindmapExtension } from "./mindmap-tool";
 import { BunSqliteDatabase } from "./sqlite";
@@ -26,6 +27,7 @@ import { chatExtension, describeCall, formatTime, summaryExtension, transcriptEx
 export { ctx };
 
 const PROGRESS_INTERVAL_MS = 150;
+const WAITING_FOR_GPU = "Waiting for transcriptions to finish";
 
 const FAILURE_MESSAGES: Record<string, string> = {
   no_model: "The model is not available. Check that its provider is still connected.",
@@ -88,9 +90,23 @@ export class AgentRuntime {
     readonly mindmapExtensions: Extension[],
     private readonly db: Database,
     private readonly store: TaskStore,
+    private readonly providers: AiProviders,
+    private readonly gpu: GpuLock,
   ) {}
 
-  static async open({ db, store, providers, dataDir }: { db: Database; store: TaskStore; providers: AiProviders; dataDir: string }) {
+  static async open({
+    db,
+    store,
+    providers,
+    gpu,
+    dataDir,
+  }: {
+    db: Database;
+    store: TaskStore;
+    providers: AiProviders;
+    gpu: GpuLock;
+    dataDir: string;
+  }) {
     const taskFor = (conversationId: ConversationId) =>
       db
         .query<{ task_id: string }, [number]>(
@@ -130,7 +146,7 @@ export class AgentRuntime {
       },
       ctx,
     );
-    runtime = new AgentRuntime(harness, [transcript, summaryGuide], [transcript, chatGuide], [transcript, mindmapGuide], db, store);
+    runtime = new AgentRuntime(harness, [transcript, summaryGuide], [transcript, chatGuide], [transcript, mindmapGuide], db, store, providers, gpu);
     return runtime;
   }
 
@@ -170,28 +186,38 @@ export class AgentRuntime {
   /**
    * Follow a submission until it settles, reporting what its run does at most every 150 ms. Resolves `undefined`
    * when the submission no longer exists, and rejects when the Harness closes; a restart resumes the run.
+   * A local model keeps transcriptions off the GPU until the submission settles, not just during each request.
    */
   async follow(
     conversationId: ConversationId,
     submissionId: SubmissionId,
+    provider: string,
     onProgress: (progress: LiveProgress) => void,
   ): Promise<SettledSubmissionRecord | undefined> {
     const submission = await this.harness.submission(submissionId, ctx).catch(() => undefined);
     if (!submission) return undefined;
-    let progress: LiveProgress | undefined;
+    let progress: LiveProgress = { activity: null, text: "" };
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const stopWatching = await this.watch(conversationId, (live) => {
-      progress = liveProgress(live, progress);
+    const report = () => {
       timer ??= setTimeout(() => {
         timer = undefined;
-        onProgress(progress!);
+        onProgress(gpu?.waiting ? { ...progress, activity: WAITING_FOR_GPU } : progress);
       }, PROGRESS_INTERVAL_MS);
-    });
+    };
+    const gpu = this.providers.isLocal(provider) ? this.gpu.hold("llm", report) : undefined;
     try {
-      return await submission.wait(ctx);
+      const stopWatching = await this.watch(conversationId, (live) => {
+        progress = liveProgress(live, progress);
+        report();
+      });
+      try {
+        return await submission.wait(ctx);
+      } finally {
+        clearTimeout(timer);
+        await stopWatching();
+      }
     } finally {
-      clearTimeout(timer);
-      await stopWatching();
+      gpu?.release();
     }
   }
 

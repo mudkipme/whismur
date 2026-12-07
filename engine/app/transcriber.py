@@ -10,6 +10,7 @@ from __future__ import annotations
 import gc
 import logging
 import sys
+import time
 from typing import Callable, List, Optional
 
 import ctranslate2
@@ -40,6 +41,25 @@ def cuda_device_count() -> int:
 
 def gpu_available() -> bool:
     return cuda_device_count() > 0
+
+
+def gpu_memory() -> Optional[tuple[int, int]]:
+    """Free and total bytes on the first GPU, or None when NVML can't tell."""
+    try:
+        import pynvml
+
+        pynvml.nvmlInit()
+        try:
+            info = pynvml.nvmlDeviceGetMemoryInfo(pynvml.nvmlDeviceGetHandleByIndex(0))
+            return int(info.free), int(info.total)
+        finally:
+            pynvml.nvmlShutdown()
+    except Exception:
+        return None
+
+
+_GB = 1024 ** 3
+_VRAM_POLL_SECONDS = 2.0
 
 
 class TranscriptionResult:
@@ -121,6 +141,39 @@ class Transcriber:
     def unload(self) -> None:
         self._free()
 
+    def _wait_for_vram(
+        self,
+        model_name: str,
+        check_cancel: Callable[[], None],
+        on_wait: Optional[Callable[[bool], None]],
+    ) -> None:
+        """Block until the GPU has room for the model, e.g. while a local LLM releases it."""
+        need = CATALOG[model_name].vram_gb * _GB
+        deadline = time.monotonic() + settings.vram_wait_seconds
+        waiting = False
+        try:
+            while True:
+                memory = gpu_memory()
+                if memory is None or memory[0] >= need or memory[1] < need:
+                    return
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(
+                        f"Not enough free GPU memory for {model_name}: it needs about {need / _GB:g} GB, "
+                        f"{memory[0] / _GB:.1f} GB was still free after {settings.vram_wait_seconds // 60} minutes."
+                    )
+                if not waiting:
+                    logger.info("Waiting for %g GB of free VRAM for %s (%.1f GB free)", need / _GB, model_name, memory[0] / _GB)
+                    waiting = True
+                    if on_wait is not None:
+                        on_wait(True)
+                stop = time.monotonic() + _VRAM_POLL_SECONDS
+                while time.monotonic() < stop:
+                    check_cancel()
+                    time.sleep(0.25)
+        finally:
+            if waiting and on_wait is not None:
+                on_wait(False)
+
     def transcribe(
         self,
         audio_path: str,
@@ -130,12 +183,14 @@ class Transcriber:
         speaker_labels: bool = False,
         on_progress: Optional[Callable[[float], None]] = None,
         should_cancel: Optional[Callable[[], bool]] = None,
+        on_wait: Optional[Callable[[bool], None]] = None,
     ) -> TranscriptionResult:
         """Transcribe an audio file.
 
         ``language=None`` auto-detects. ``on_progress`` receives a 0..1 ratio.
         ``should_cancel`` is polled per segment; returning True raises
         :class:`CancelledError`. Qwen uses its aligner whenever it is downloaded.
+        ``on_wait`` is told when the job starts and stops waiting for free VRAM.
         """
         def check_cancel():
             if should_cancel is not None and should_cancel():
@@ -149,6 +204,9 @@ class Transcriber:
             alignment_path = model_path(aligner)
             if alignment_path is None and speaker_labels:
                 raise RuntimeError(f"Download '{aligner}' from Models for Qwen speaker labels.")
+        if speaker_labels or self._model_name != model_name:
+            self._free()
+            self._wait_for_vram(model_name, check_cancel, on_wait)
         speakers = None
         if speaker_labels:
             if not gpu_available():

@@ -68,6 +68,8 @@ A task's `status` moves through `preparing`, `queued` and `running` to `complete
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/api/ai/providers` | Providers and whether they are connected |
+| POST | `/api/ai/providers` | Add an OpenAI-compatible endpoint: `{"name", "base_url", "api_key", "local"}` |
+| PATCH | `/api/ai/providers/{id}` | Mark an added endpoint as a local LLM sharing the GPU: `{"local"}` |
 | GET | `/api/ai/models` | Models from connected providers |
 | GET | `/api/ai/templates` | Built-in and custom templates; `POST`, `PUT` and `DELETE` manage custom ones |
 | GET | `/api/tasks/{id}/summaries` | A transcription's summaries |

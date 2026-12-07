@@ -39,6 +39,7 @@ class Worker:
         self._jobs: dict[str, Job] = {}
         self._current: Optional[Job] = None
         self._pending_unload: set[str] = set()
+        self._release_waiters: list[threading.Event] = []
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._running = False
@@ -94,6 +95,14 @@ class Worker:
             self._pending_unload.update(names)
         self._queue.put("")
 
+    def release_vram(self) -> threading.Event:
+        """Unload whatever model is loaded once the jobs ahead of this request finish."""
+        done = threading.Event()
+        with self._lock:
+            self._release_waiters.append(done)
+        self._queue.put("")
+        return done
+
     def _finish(self, job: Job, event: dict) -> None:
         with self._lock:
             job.finished = True
@@ -118,8 +127,11 @@ class Worker:
                     with self._lock:
                         names = set(self._pending_unload)
                         self._pending_unload.clear()
-                    if transcriber.loaded_model() in names:
+                        waiters, self._release_waiters = self._release_waiters, []
+                    if waiters or transcriber.loaded_model() in names:
                         transcriber.unload()
+                    for done in waiters:
+                        done.set()
                     continue
                 with self._lock:
                     job = self._jobs.get(job_id)
@@ -155,6 +167,7 @@ class Worker:
                 speaker_labels=job.speaker_labels,
                 on_progress=on_progress,
                 should_cancel=job.cancel_event.is_set,
+                on_wait=lambda waiting: job.emit({"type": "queued" if waiting else "running"}),
             )
         except CancelledError:
             self._finish(job, {"type": "cancelled"})

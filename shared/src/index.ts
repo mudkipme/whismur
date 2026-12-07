@@ -152,6 +152,8 @@ export interface AiProvider {
   model_count: number;
   /** Set for OpenAI-compatible endpoints added in Whismur. */
   base_url: string | null;
+  /** An added endpoint that runs on this machine's GPU, so it takes turns with transcriptions. */
+  local: boolean;
 }
 
 export interface AiModel {
@@ -167,6 +169,7 @@ export interface CustomProviderInput {
   name: string;
   base_url: string;
   api_key?: string;
+  local?: boolean;
 }
 
 export type AiLoginEvent =

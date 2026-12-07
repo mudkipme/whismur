@@ -218,7 +218,7 @@ export class ChatService {
     if (submissionId === null || this.running.has(id)) return;
     this.running.add(id);
     try {
-      const settled = await this.agent.follow(conversationId, submissionId, (progress) => {
+      const settled = await this.agent.follow(conversationId, submissionId, row.provider, (progress) => {
         this.live.set(id, progress);
         const current = this.db.query<ChatRow, [string]>("SELECT * FROM chats WHERE id = ?").get(id);
         if (current?.submission_id === submissionId) this.publish(current);

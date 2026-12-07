@@ -113,6 +113,9 @@ const MIGRATIONS = [
   CREATE INDEX mindmaps_task ON mindmaps (task_id, created_at);
   CREATE UNIQUE INDEX mindmaps_conversation ON mindmaps (conversation_id);
   `,
+  `
+  ALTER TABLE ai_custom_providers ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
+  `,
 ];
 
 export function openDatabase(path: string): Database {

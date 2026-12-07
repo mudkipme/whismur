@@ -21,6 +21,8 @@ class Settings(BaseSettings):
 
     idle_unload_seconds: int = 300
     """Free the model from VRAM after this many idle seconds (0 = never)."""
+    vram_wait_seconds: int = 600
+    """How long a job waits for enough free VRAM before it fails."""
 
     @property
     def models_dir(self) -> Path:

@@ -16,6 +16,10 @@ Open **AI → Providers** and press **Connect** next to a provider.
 - **Environment variables**: keys set on the container, such as `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`, are picked up without signing in.
 - **Add endpoint**: connect any OpenAI-compatible server, such as Ollama, LM Studio, vLLM or llama.cpp, to keep everything local. Its models are listed automatically.
 
+::: tip Running the model on the same GPU
+Check **Local LLM** when you add the endpoint, or later from its **⋯** menu. Summaries, mind maps and questions using it then wait for running and queued transcriptions to finish, and the transcription model is unloaded before they start. Transcriptions likewise wait for them to finish, then for the LLM server to free enough VRAM (see [The GPU runs out of memory](./troubleshooting#the-gpu-runs-out-of-memory)).
+:::
+
 ::: tip Sign-ins that end on localhost
 Some subscription sign-ins finish by redirecting to a `localhost` address. When Whismur runs on another machine or in Docker, that page won't load. Copy the URL from your browser's address bar and paste it into the sign-in dialog.
 :::

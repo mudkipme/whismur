@@ -198,6 +198,10 @@ export function addCustomProvider(input: CustomProviderInput): Promise<{ id: str
   return request<{ id: string }>("/api/ai/providers", json("POST", input));
 }
 
+export function setProviderLocal(id: string, local: boolean): Promise<Message> {
+  return request<Message>(`/api/ai/providers/${encodeURIComponent(id)}`, json("PATCH", { local }));
+}
+
 export function removeCustomProvider(id: string): Promise<Message> {
   return request<Message>(`/api/ai/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
 }

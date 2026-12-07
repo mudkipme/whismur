@@ -132,7 +132,7 @@ export class MindmapService {
     if (!conversationId || !submissionId || this.running.has(id)) return;
     this.running.add(id);
     try {
-      const settled = await this.agent.follow(conversationId, submissionId, (progress) => {
+      const settled = await this.agent.follow(conversationId, submissionId, row.provider, (progress) => {
         this.live.set(id, progress);
         const current = this.find(id);
         if (current?.status === "running") this.publish(current);

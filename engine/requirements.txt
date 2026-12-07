@@ -16,6 +16,9 @@ av==16.1.0
 --find-links https://k2-fsa.github.io/sherpa/onnx/cuda.html
 sherpa-onnx==2.0.3+cuda12.cudnn9.onnxruntime1.28.2
 
+# Free-VRAM checks before loading a model.
+nvidia-ml-py==13.615.71
+
 # Model download management.
 huggingface-hub==1.19.0
 packaging>=24.0

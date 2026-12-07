@@ -174,6 +174,25 @@ def test_switch_releases_old_model_before_loading(monkeypatch, tmp_path):
     assert transcriber._model_name == 'tiny'
 
 
+def test_waits_for_free_vram_before_loading(monkeypatch):
+    from app import transcriber as module
+    gb = 1024 ** 3
+    readings = iter([(1 * gb, 12 * gb), (2 * gb, 12 * gb), (5 * gb, 12 * gb)])
+    monkeypatch.setattr(module, 'gpu_memory', lambda: next(readings))
+    monkeypatch.setattr(module, '_VRAM_POLL_SECONDS', 0)
+    waits = []
+    Transcriber()._wait_for_vram('large-v3-turbo', lambda: None, waits.append)
+    assert waits == [True, False]
+
+
+def test_vram_wait_times_out(monkeypatch):
+    from app import transcriber as module
+    monkeypatch.setattr(module, 'gpu_memory', lambda: (1024 ** 3, 12 * 1024 ** 3))
+    monkeypatch.setattr(settings, 'vram_wait_seconds', 0)
+    with pytest.raises(RuntimeError, match='Not enough free GPU memory'):
+        Transcriber()._wait_for_vram('large-v3-turbo', lambda: None, None)
+
+
 def test_validate_rejects_unsupported_options():
     client = TestClient(app)
     response = client.post('/validate', json={'model': 'granite-speech-5.0-470m', 'speaker_labels': True})

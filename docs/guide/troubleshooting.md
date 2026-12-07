@@ -16,6 +16,8 @@ Whismur can't see your GPU from inside the container.
 - Lower `WHISMUR_CHUNK_SECONDS` to `10` for the Qwen, Parakeet and Granite models.
 - For Whisper, `WHISMUR_COMPUTE_TYPE=int8_float16` (the default) uses the least memory.
 
+When there isn't enough free VRAM to load a model, the transcription shows as queued and waits for it, for up to 10 minutes (`WHISMUR_VRAM_WAIT_SECONDS`), then fails. A local LLM server usually keeps its model loaded after answering: Ollama unloads it after five minutes by default (`OLLAMA_KEEP_ALIVE`), while llama.cpp and vLLM keep it until they stop.
+
 See [Configuration](/reference/configuration).
 
 ## A link won't download
