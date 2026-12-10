@@ -8,7 +8,6 @@ import {
   ApiError,
   createChat,
   deleteChat,
-  listAiModels,
   listChatMessages,
   listChats,
   sendChatMessage,
@@ -18,7 +17,7 @@ import {
   type Segment,
   type Task,
 } from "@/api";
-import { ModelPicker, modelKey, remember, remembered } from "@/components/ai/ModelPicker";
+import { EffortSelect, ModelPicker, useModelChoice } from "@/components/ai/ModelPicker";
 import { SummaryMarkdown } from "@/components/ai/SummaryMarkdown";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -27,7 +26,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
-const MODEL_KEY = "whismur.chat.model";
 const NEW_CHAT = "new";
 const SUGGESTIONS = [
   "What are the key takeaways?",
@@ -118,7 +116,6 @@ export function ChatPanel({
 }) {
   const queryClient = useQueryClient();
   const chats = useQuery({ queryKey: ["chats", task.id], queryFn: () => listChats(task.id) });
-  const models = useQuery({ queryKey: ["ai-models"], queryFn: listAiModels });
   const chat = selectedId === NEW_CHAT ? undefined : (chats.data?.find((c) => c.id === selectedId) ?? chats.data?.[0]);
   const messages = useQuery({
     queryKey: ["chat-messages", chat?.id],
@@ -126,12 +123,9 @@ export function ChatPanel({
     enabled: Boolean(chat),
   });
 
-  const [modelChoice, setModelChoice] = useState(() => remembered(MODEL_KEY) ?? remembered("whismur.summary.model"));
+  const models = useModelChoice(chat && { provider: chat.provider, model: chat.model, thinking_level: chat.thinking_level ?? undefined });
   const [choosingModel, setChoosingModel] = useState(false);
-  const model =
-    models.data?.find((m) => modelKey(m) === modelChoice) ??
-    models.data?.find((m) => m.provider === chat?.provider && m.id === chat.model) ??
-    (models.data?.length === 1 ? models.data[0] : undefined);
+  const model = models.model;
 
   const [text, setText] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -143,7 +137,7 @@ export function ChatPanel({
 
   const send = useMutation({
     mutationFn: (question: string) => {
-      const input = { text: question, provider: model!.provider, model: model!.id };
+      const input = { text: question, ...models.choice! };
       return chat ? sendChatMessage(chat.id, input) : createChat(task.id, input);
     },
     onMutate: () => {
@@ -152,7 +146,7 @@ export function ChatPanel({
       if (textareaRef.current) textareaRef.current.style.height = "";
     },
     onSuccess: async (result) => {
-      remember(MODEL_KEY, modelKey(model!));
+      void queryClient.invalidateQueries({ queryKey: ["ai-recent-models"] });
       queryClient.setQueryData<Chat[]>(["chats", task.id], (prev = []) => [result, ...prev.filter((c) => c.id !== result.id)]);
       if (!chat) onSelect(result.id);
       await queryClient.invalidateQueries({ queryKey: ["chat-messages", result.id] });
@@ -195,7 +189,7 @@ export function ChatPanel({
   }
   if (chats.isError) return <p className="py-10 text-center text-sm text-destructive">Failed to load chats.</p>;
 
-  if (!models.data?.length && !chats.data?.length) {
+  if (!models.models.length && !chats.data?.length) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-12 text-center">
         <MessagesSquare className="h-8 w-8 text-muted-foreground" />
@@ -314,17 +308,25 @@ export function ChatPanel({
             }}
           />
           <div className="flex items-center justify-between gap-2 px-2 pb-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="min-w-0 text-muted-foreground"
-              disabled={!models.data?.length}
-              onClick={() => setChoosingModel(true)}
-            >
-              <span className="truncate">{model?.name ?? "Choose a model"}</span>
-              <ChevronDown />
-            </Button>
+            <div className="flex min-w-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-w-0 text-muted-foreground"
+                disabled={!models.models.length}
+                onClick={() => setChoosingModel(true)}
+              >
+                <span className="truncate">{model?.name ?? "Choose a model"}</span>
+                <ChevronDown />
+              </Button>
+              <EffortSelect
+                model={model}
+                value={models.choice}
+                onChange={models.setChoice}
+                className="h-9 w-auto shrink-0 gap-1 border-0 px-3 text-muted-foreground shadow-none hover:bg-accent focus:ring-0 focus:ring-offset-0"
+              />
+            </div>
             {chat?.busy ? (
               <Button type="button" size="icon" variant="outline" aria-label="Stop" disabled={stop.isPending} onClick={() => stop.mutate()}>
                 <Square />
@@ -344,11 +346,11 @@ export function ChatPanel({
             <DialogTitle>Model</DialogTitle>
           </DialogHeader>
           <ModelPicker
-            models={models.data ?? []}
-            value={model ? modelKey(model) : ""}
-            onChange={(key) => {
-              setModelChoice(key);
-              remember(MODEL_KEY, key);
+            models={models.models}
+            recent={models.recent}
+            value={models.choice}
+            onChange={(choice) => {
+              models.setChoice(choice);
               setChoosingModel(false);
             }}
           />

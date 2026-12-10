@@ -44,6 +44,7 @@ export function aiRoutes({ providers, logins, templates, hub }: Services) {
   });
 
   app.get("/models", async (c) => c.json(await providers.available()));
+  app.get("/recent-models", async (c) => c.json(await providers.recent()));
 
   app.post("/logins", async (c) => {
     const input = await body<{ provider: string; type: AiAuthType }>(c.req);

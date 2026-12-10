@@ -26,7 +26,7 @@ Some subscription sign-ins finish by redirecting to a `localhost` address. When 
 
 ## Summaries
 
-On a transcription, open **Summary** and press **Summarize**. Pick a template and a model; Whismur remembers both for next time.
+On a transcription, open **Summary** and press **Summarize**. Pick a template, a model and, for models that reason, how much effort they spend. The models you used last are listed under **Recent** with their effort, and the newest one is picked for you.
 
 ![A summary with timestamp citations](/screenshots/summary-light.webp){.screenshot .light-only}
 ![A summary with timestamp citations](/screenshots/summary-dark.webp){.screenshot .dark-only}
@@ -56,7 +56,7 @@ The built-in templates are **Summary**, **Meeting minutes**, **Lecture notes**, 
 
 ## Ask AI
 
-**Ask AI** is a chat about the transcription. Start from a suggested question or type your own, then ask follow-ups; the model remembers the conversation. You can switch models between questions.
+**Ask AI** is a chat about the transcription. Start from a suggested question or type your own, then ask follow-ups; the model remembers the conversation. You can switch models and reasoning effort between questions.
 
 ![Ask AI](/screenshots/ask-ai-light.webp){.screenshot .light-only}
 ![Ask AI](/screenshots/ask-ai-dark.webp){.screenshot .dark-only}

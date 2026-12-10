@@ -94,6 +94,26 @@ export interface Message {
 
 // --- AI summaries -----------------------------------------------------------
 
+/** Reasoning effort, in pi's order from none to most. */
+export const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+
+/** The level itself when supported, else the nearest stronger one, else the nearest weaker one, like pi's clamp. */
+export function fitThinkingLevel(supported: readonly ThinkingLevel[], level: ThinkingLevel): ThinkingLevel {
+  if (supported.includes(level)) return level;
+  const index = THINKING_LEVELS.indexOf(level);
+  const stronger = THINKING_LEVELS.slice(index + 1).find((l) => supported.includes(l));
+  const weaker = THINKING_LEVELS.slice(0, index).reverse().find((l) => supported.includes(l));
+  return stronger ?? weaker ?? supported[0] ?? "off";
+}
+
+/** A model and the effort it runs with. */
+export interface AiModelChoice {
+  provider: string;
+  model: string;
+  thinking_level: ThinkingLevel;
+}
+
 export type SummaryStatus = "running" | "completed" | "failed" | "cancelled";
 
 export interface SummaryUsage {
@@ -110,6 +130,7 @@ export interface Summary {
   template_name: string;
   provider: string;
   model: string;
+  thinking_level: ThinkingLevel | null;
   status: SummaryStatus;
   /** Markdown; streams in while running. */
   content: string;
@@ -126,6 +147,7 @@ export interface CreateSummary {
   template_id: string;
   provider: string;
   model: string;
+  thinking_level?: ThinkingLevel;
 }
 
 export interface SummaryTemplate {
@@ -162,6 +184,8 @@ export interface AiModel {
   id: string;
   name: string;
   reasoning: boolean;
+  /** Efforts the model accepts; just `off` when it does not reason. */
+  thinking_levels: ThinkingLevel[];
   context_window: number;
 }
 
@@ -210,6 +234,7 @@ export interface Mindmap {
   task_id: string;
   provider: string;
   model: string;
+  thinking_level: ThinkingLevel | null;
   status: SummaryStatus;
   /** The map; grows while the model writes it. */
   root: MindmapNode | null;
@@ -225,6 +250,7 @@ export interface Mindmap {
 export interface CreateMindmap {
   provider: string;
   model: string;
+  thinking_level?: ThinkingLevel;
 }
 
 export interface Chat {
@@ -235,6 +261,7 @@ export interface Chat {
   /** The model the latest question went to. */
   provider: string;
   model: string;
+  thinking_level: ThinkingLevel | null;
   /** Whether the agent is answering. */
   busy: boolean;
   /** What the agent is doing right now, while busy. */
@@ -260,6 +287,7 @@ export interface ChatInput {
   text: string;
   provider: string;
   model: string;
+  thinking_level?: ThinkingLevel;
 }
 
 export type ServerEvent =

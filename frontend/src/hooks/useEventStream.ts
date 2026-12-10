@@ -119,6 +119,7 @@ export function useEventStream() {
       ai_providers: () => {
         queryClient.invalidateQueries({ queryKey: ["ai-providers"] });
         queryClient.invalidateQueries({ queryKey: ["ai-models"] });
+        queryClient.invalidateQueries({ queryKey: ["ai-recent-models"] });
       },
     };
 
@@ -140,7 +141,7 @@ export function useEventStream() {
     source.onopen = () => {
       if (!hadError) return;
       hadError = false;
-      for (const key of ["tasks", "models", "summaries", "mindmaps", "chats", "chat-messages", "ai-providers", "ai-models", "ai-login"]) {
+      for (const key of ["tasks", "models", "summaries", "mindmaps", "chats", "chat-messages", "ai-providers", "ai-models", "ai-recent-models", "ai-login"]) {
         queryClient.invalidateQueries({ queryKey: [key] });
       }
     };

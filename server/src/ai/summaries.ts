@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { HTTPException } from "hono/http-exception";
 import type { ConversationId, SubmissionId } from "@earendil-works/pi-durable";
-import type { CreateSummary, Summary, SummaryStatus, SummaryUsage } from "@whismur/shared";
+import type { CreateSummary, Summary, SummaryStatus, SummaryUsage, ThinkingLevel } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { EventHub } from "../events";
 import { type AgentRuntime, ctx, type LiveProgress } from "./agent";
@@ -18,6 +18,7 @@ interface SummaryRow {
   prompt: string;
   provider: string;
   model: string;
+  thinking_level: ThinkingLevel | null;
   status: SummaryStatus;
   content: string;
   error: string | null;
@@ -70,6 +71,7 @@ export class SummaryService {
       template_name: row.template_name,
       provider: row.provider,
       model: row.model,
+      thinking_level: row.thinking_level,
       status: row.status,
       content: streaming || row.content,
       activity: live?.activity ?? (row.status === "running" ? "Starting" : null),
@@ -99,18 +101,18 @@ export class SummaryService {
     if (task.segment_count === 0) throw new HTTPException(409, { message: "The transcription has no text to summarize." });
 
     const template = this.templates.get(String(input?.template_id ?? ""));
-    const provider = String(input?.provider ?? "");
-    const modelId = String(input?.model ?? "");
-    await this.providers.require(provider, modelId);
+    const choice = await this.providers.choose(input);
+    const { provider, model: modelId, thinking_level: thinkingLevel } = choice;
 
     const id = crypto.randomUUID().replaceAll("-", "");
     const now = new Date().toISOString();
     this.db
       .query(
-        `INSERT INTO summaries (id, task_id, template_name, prompt, provider, model, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?)`,
+        `INSERT INTO summaries (id, task_id, template_name, prompt, provider, model, thinking_level, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)`,
       )
-      .run(id, taskId, template.name, template.prompt, provider, modelId, now, now);
+      .run(id, taskId, template.name, template.prompt, provider, modelId, thinkingLevel, now, now);
+    this.providers.remember(choice);
     this.publish(this.row(id));
 
     try {
@@ -119,6 +121,7 @@ export class SummaryService {
           ownership: { kind: "ownerless" },
           agent: {
             model: { provider, modelId },
+            thinkingLevel,
             instructions: template.prompt,
             maxTurns: 200,
             extensions: this.agent.summaryExtensions,

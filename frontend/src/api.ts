@@ -3,6 +3,7 @@ import type {
   AiAuthType,
   AiLogin,
   AiModel,
+  AiModelChoice,
   AiProvider,
   Chat,
   ChatInput,
@@ -25,7 +26,7 @@ import type {
 } from "@whismur/shared";
 
 export type * from "@whismur/shared";
-export { ACTIVE_STATUSES, EXPORT_FORMATS } from "@whismur/shared";
+export { ACTIVE_STATUSES, EXPORT_FORMATS, fitThinkingLevel, THINKING_LEVELS } from "@whismur/shared";
 
 /** Error carrying the server's `detail` message when available. */
 export class ApiError extends Error {
@@ -192,6 +193,10 @@ export function listAiProviders(): Promise<AiProvider[]> {
 
 export function listAiModels(): Promise<AiModel[]> {
   return request<AiModel[]>("/api/ai/models");
+}
+
+export function listRecentModels(): Promise<AiModelChoice[]> {
+  return request<AiModelChoice[]>("/api/ai/recent-models");
 }
 
 export function addCustomProvider(input: CustomProviderInput): Promise<{ id: string }> {

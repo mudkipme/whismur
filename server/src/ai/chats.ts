@@ -9,7 +9,7 @@ import {
   type Submission,
   type SubmissionId,
 } from "@earendil-works/pi-durable";
-import type { Chat, ChatInput, ChatMessage, Segment } from "@whismur/shared";
+import type { Chat, ChatInput, ChatMessage, Segment, ThinkingLevel } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { EventHub } from "../events";
 import { type AgentRuntime, ctx, type LiveProgress, messageText } from "./agent";
@@ -36,13 +36,14 @@ interface ChatRow {
   title: string;
   provider: string;
   model: string;
+  thinking_level: ThinkingLevel | null;
   submission_id: SubmissionId | null;
   error: string | null;
   created_at: string;
   updated_at: string;
 }
 
-type ChatUpdate = Partial<Pick<ChatRow, "provider" | "model" | "submission_id" | "error">>;
+type ChatUpdate = Partial<Pick<ChatRow, "provider" | "model" | "thinking_level" | "submission_id" | "error">>;
 
 /** Turn a conversation's history into questions and answers, folding tool rounds into their answer. */
 function toMessages(entries: EntryRecord[], segments: readonly Segment[], rejected: ReadonlySet<number>): ChatMessage[] {
@@ -120,6 +121,7 @@ export class ChatService {
       title: row.title,
       provider: row.provider,
       model: row.model,
+      thinking_level: row.thinking_level,
       busy,
       activity: live?.activity ?? (busy ? "Thinking" : null),
       draft,
@@ -140,14 +142,11 @@ export class ChatService {
       .map((row) => this.serialize(row));
   }
 
-  private async validate(input: Partial<ChatInput> | null): Promise<ChatInput> {
+  private async validate(input: Partial<ChatInput> | null): Promise<Required<ChatInput>> {
     const text = typeof input?.text === "string" ? input.text.trim() : "";
     if (!text) throw new HTTPException(400, { message: "Ask a question." });
     if (text.length > MAX_QUESTION_LENGTH) throw new HTTPException(400, { message: "The question is too long." });
-    const provider = String(input?.provider ?? "");
-    const model = String(input?.model ?? "");
-    await this.providers.require(provider, model);
-    return { text, provider, model };
+    return { text, ...(await this.providers.choose(input)) };
   }
 
   async create(taskId: string, body: Partial<ChatInput> | null): Promise<Chat> {
@@ -162,6 +161,7 @@ export class ChatService {
         ownership: { kind: "ownerless" },
         agent: {
           model: { provider: input.provider, modelId: input.model },
+          thinkingLevel: input.thinking_level,
           maxTurns: 100,
           extensions: this.agent.chatExtensions,
         },
@@ -174,10 +174,10 @@ export class ChatService {
     const now = new Date().toISOString();
     this.db
       .query(
-        `INSERT INTO chats (id, task_id, conversation_id, title, provider, model, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO chats (id, task_id, conversation_id, title, provider, model, thinking_level, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(id, taskId, conversation.id, title, input.provider, input.model, now, now);
+      .run(id, taskId, conversation.id, title, input.provider, input.model, input.thinking_level, now, now);
     return this.ask(this.row(id), input);
   }
 
@@ -187,11 +187,14 @@ export class ChatService {
     return this.ask(row, await this.validate(body));
   }
 
-  private async ask(row: ChatRow, input: ChatInput): Promise<Chat> {
+  private async ask(row: ChatRow, input: Required<ChatInput>): Promise<Chat> {
     const conversation = await this.agent.harness.conversation(row.conversation_id, ctx);
     if (!conversation) throw new HTTPException(410, { message: "This chat can no longer be continued." });
-    if (input.provider !== row.provider || input.model !== row.model) {
-      await conversation.configure({ model: { provider: input.provider, modelId: input.model } }, ctx);
+    if (input.provider !== row.provider || input.model !== row.model || input.thinking_level !== row.thinking_level) {
+      await conversation.configure(
+        { model: { provider: input.provider, modelId: input.model }, thinkingLevel: input.thinking_level },
+        ctx,
+      );
     }
     let submission: Submission;
     try {
@@ -203,7 +206,14 @@ export class ChatService {
       if (error instanceof ConversationBusy) throw new HTTPException(409, { message: "Wait for the answer, or stop it." });
       throw error;
     }
-    const updated = this.update(row.id, { provider: input.provider, model: input.model, submission_id: submission.id, error: null })!;
+    const updated = this.update(row.id, {
+      provider: input.provider,
+      model: input.model,
+      thinking_level: input.thinking_level,
+      submission_id: submission.id,
+      error: null,
+    })!;
+    this.providers.remember(input);
     // The question shows up in the history once it is placed, which happens as the run starts.
     const deadline = Date.now() + PLACEMENT_WAIT_MS;
     while ((await submission.status(ctx)).status === "queued" && Date.now() < deadline) await Bun.sleep(25);

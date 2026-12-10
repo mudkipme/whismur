@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Copy, Download, Loader2, MoreHorizontal, Plus, Sparkles, Square, Trash2 } from "lucide-react";
 
 import { ApiError, cancelSummary, deleteSummary, listSummaries, type Segment, type Summary, type Task } from "@/api";
+import { modelLabel } from "@/components/ai/ModelPicker";
 import { NewSummaryDialog } from "@/components/ai/NewSummaryDialog";
 import { stripCitationLinks, SummaryMarkdown } from "@/components/ai/SummaryMarkdown";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
@@ -27,7 +28,7 @@ function usageText(summary: Summary): string | null {
 }
 
 function label(summary: Summary): string {
-  return `${summary.template_name} · ${summary.model} · ${new Date(summary.created_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}`;
+  return `${summary.template_name} · ${modelLabel(summary.model, summary.thinking_level)} · ${new Date(summary.created_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}`;
 }
 
 function SummaryActions({ summary, task }: { summary: Summary; task: Task }) {
@@ -132,7 +133,7 @@ export function SummaryPanel({
   }
 
   const usage = usageText(summary);
-  const meta = [summary.template_name, summary.model, usage].filter(Boolean).join(" · ");
+  const meta = [summary.template_name, modelLabel(summary.model, summary.thinking_level), usage].filter(Boolean).join(" · ");
 
   return (
     <div className="space-y-4">

@@ -70,7 +70,8 @@ A task's `status` moves through `preparing`, `queued` and `running` to `complete
 | GET | `/api/ai/providers` | Providers and whether they are connected |
 | POST | `/api/ai/providers` | Add an OpenAI-compatible endpoint: `{"name", "base_url", "api_key", "local"}` |
 | PATCH | `/api/ai/providers/{id}` | Mark an added endpoint as a local LLM sharing the GPU: `{"local"}` |
-| GET | `/api/ai/models` | Models from connected providers |
+| GET | `/api/ai/models` | Models from connected providers, with the reasoning efforts each accepts (`thinking_levels`) |
+| GET | `/api/ai/recent-models` | The latest models used, newest first: `[{"provider", "model", "thinking_level"}]` |
 | GET | `/api/ai/templates` | Built-in and custom templates; `POST`, `PUT` and `DELETE` manage custom ones |
 | GET | `/api/tasks/{id}/summaries` | A transcription's summaries |
 | POST | `/api/tasks/{id}/summaries` | Start one: `{"template_id", "provider", "model"}` |
@@ -87,7 +88,7 @@ A task's `status` moves through `preparing`, `queued` and `running` to `complete
 | POST | `/api/chats/{id}/stop` | Stop the answer in progress |
 | DELETE | `/api/chats/{id}` | Delete a chat |
 
-`provider` and `model` are the `provider` and `id` fields from `/api/ai/models`.
+`provider` and `model` are the `provider` and `id` fields from `/api/ai/models`. Each of these requests also takes an optional `thinking_level` (`off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`); a level the model does not support runs at the nearest one it does.
 
 ### Live updates
 

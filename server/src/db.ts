@@ -116,6 +116,18 @@ const MIGRATIONS = [
   `
   ALTER TABLE ai_custom_providers ADD COLUMN local INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE summaries ADD COLUMN thinking_level TEXT;
+  ALTER TABLE chats ADD COLUMN thinking_level TEXT;
+  ALTER TABLE mindmaps ADD COLUMN thinking_level TEXT;
+  CREATE TABLE ai_recent_models (
+    provider TEXT NOT NULL,
+    model TEXT NOT NULL,
+    thinking_level TEXT NOT NULL,
+    used_at TEXT NOT NULL,
+    PRIMARY KEY (provider, model)
+  );
+  `,
 ];
 
 export function openDatabase(path: string): Database {

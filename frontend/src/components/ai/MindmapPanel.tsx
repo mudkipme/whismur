@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ChevronDown, ChevronRight, Copy, Download, ImageDown, ListTree, Loader2, MoreHorizontal, Network, Plus, Square, Trash2 } from "lucide-react";
 
@@ -9,14 +9,13 @@ import {
   cancelMindmap,
   createMindmap,
   deleteMindmap,
-  listAiModels,
   listMindmaps,
   type Mindmap,
   type MindmapNode,
   type Segment,
   type Task,
 } from "@/api";
-import { ModelPicker, modelKey, remember, remembered } from "@/components/ai/ModelPicker";
+import { EffortSelect, ModelPicker, modelLabel, useModelChoice } from "@/components/ai/ModelPicker";
 import { type PassageRef, SourcePassageDialog } from "@/components/ai/SummaryMarkdown";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -28,6 +27,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatTimestamp } from "@/lib/format";
 import { renderMindmapSvg } from "@/lib/mindmap-svg";
@@ -35,7 +35,6 @@ import { cn } from "@/lib/utils";
 
 const MindmapView = lazy(() => import("@/components/ai/MindmapView"));
 
-const MODEL_KEY = "whismur.mindmap.model";
 
 const errorToast = (fallback: string) => (err: unknown) => toast.error(err instanceof ApiError ? err.message : fallback);
 
@@ -52,7 +51,7 @@ function outline(root: MindmapNode): string {
 
 function label(mindmap: Mindmap): string {
   const when = new Date(mindmap.created_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });
-  return `${mindmap.root?.label ?? "Mind map"} · ${mindmap.model} · ${when}`;
+  return `${mindmap.root?.label ?? "Mind map"} · ${modelLabel(mindmap.model, mindmap.thinking_level)} · ${when}`;
 }
 
 function NewMindmapDialog({
@@ -64,14 +63,13 @@ function NewMindmapDialog({
   onOpenChange: (open: boolean) => void;
   onCreated: (mindmap: Mindmap) => void;
 }) {
-  const models = useQuery({ queryKey: ["ai-models"], queryFn: listAiModels });
-  const [model, setModel] = useState(() => remembered(MODEL_KEY) ?? remembered("whismur.summary.model"));
-  const selected = models.data?.find((m) => modelKey(m) === model) ?? (models.data?.length === 1 ? models.data[0] : undefined);
+  const queryClient = useQueryClient();
+  const models = useModelChoice();
 
   const create = useMutation({
-    mutationFn: () => createMindmap(taskId, { provider: selected!.provider, model: selected!.id }),
+    mutationFn: () => createMindmap(taskId, models.choice!),
     onSuccess: (mindmap) => {
-      remember(MODEL_KEY, modelKey(selected!));
+      void queryClient.invalidateQueries({ queryKey: ["ai-recent-models"] });
       onCreated(mindmap);
       onOpenChange(false);
     },
@@ -88,7 +86,7 @@ function NewMindmapDialog({
           <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" /> Loading…
           </div>
-        ) : !models.data?.length ? (
+        ) : !models.models.length ? (
           <p className="py-4 text-sm text-muted-foreground">
             No AI provider is connected yet.{" "}
             <Link to="/ai" className="underline">
@@ -97,13 +95,21 @@ function NewMindmapDialog({
             to draw mind maps.
           </p>
         ) : (
-          <ModelPicker models={models.data} value={selected ? modelKey(selected) : ""} onChange={setModel} />
+          <div className="space-y-4">
+            <ModelPicker models={models.models} recent={models.recent} value={models.choice} onChange={models.setChoice} />
+            {models.model && models.model.thinking_levels.length > 1 ? (
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor="mindmap-effort">Reasoning effort</Label>
+                <EffortSelect model={models.model} value={models.choice} onChange={models.setChoice} id="mindmap-effort" className="w-40" />
+              </div>
+            ) : null}
+          </div>
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={!selected || create.isPending} onClick={() => create.mutate()}>
+          <Button disabled={!models.choice || create.isPending} onClick={() => create.mutate()}>
             {create.isPending ? <Loader2 className="animate-spin" /> : null}
             Create
           </Button>
@@ -337,7 +343,7 @@ export function MindmapPanel({
             </SelectContent>
           </Select>
         ) : (
-          <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{mindmap.model}</p>
+          <p className="min-w-0 flex-1 truncate text-sm text-muted-foreground">{modelLabel(mindmap.model, mindmap.thinking_level)}</p>
         )}
         <div role="group" aria-label="Mind map view" className="inline-flex rounded-md border p-0.5">
           <Button

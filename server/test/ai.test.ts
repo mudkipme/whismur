@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type JsonObject, type TranscriptContext } from "@earendil-works/pi-ai";
-import type { AiLogin, Chat, ChatMessage, Mindmap, Segment, Summary, SummaryTemplate } from "@whismur/shared";
+import type { AiLogin, AiModel, Chat, ChatMessage, Mindmap, Segment, Summary, SummaryTemplate } from "@whismur/shared";
 import { createApp } from "../src/app";
 import { readTranscript, searchTranscript } from "../src/ai/transcript-tools";
 import { toMindmap } from "../src/ai/mindmap-tool";
@@ -293,6 +293,41 @@ test("a chat answers follow-up questions with the earlier turns in context", asy
     { role: "user", text: "Who said it?", steps: [] },
     { role: "assistant", text: "Speaker 1 said it.", steps: [] },
   ]);
+});
+
+test("reasoning effort comes from the catalog, reaches the model, and is remembered", async () => {
+  const taskId = completedTask();
+  const thinker = fauxProvider({ provider: "faux-r", models: [{ id: "thinker", reasoning: true }] });
+  instance.services.providers.models.setProvider(thinker.provider);
+  const efforts: (string | undefined)[] = [];
+  const reply = (message: ReturnType<typeof fauxAssistantMessage>) => (_: TranscriptContext, options?: { reasoning?: string }) => {
+    efforts.push(options?.reasoning);
+    return message;
+  };
+  thinker.setResponses([
+    reply(fauxAssistantMessage([fauxToolCall("read_transcript", { offset: 40, limit: 5 })], { stopReason: "toolUse" })),
+    reply(fauxAssistantMessage("They agreed to ship the budget review [#42].")),
+    reply(fauxAssistantMessage("Yes.")),
+  ]);
+
+  const models = (await (await request("/api/ai/models")).json()) as AiModel[];
+  expect(models.find((m) => m.id === "thinker")?.thinking_levels).toEqual(["off", "minimal", "low", "medium", "high"]);
+  expect(models.find((m) => m.provider === "faux")?.thinking_levels).toEqual(["off"]);
+
+  const invalid = await request(`/api/tasks/${taskId}/chats`, send("POST", { text: "Hi", provider: "faux-r", model: "thinker", thinking_level: "huge" }));
+  expect(invalid.status).toBe(400);
+
+  const chat = (await (
+    await request(`/api/tasks/${taskId}/chats`, send("POST", { text: "What was decided?", provider: "faux-r", model: "thinker", thinking_level: "max" }))
+  ).json()) as Chat;
+  expect(chat.thinking_level).toBe("high");
+  await waitForChat(chat.id, taskId);
+
+  await request(`/api/chats/${chat.id}/messages`, send("POST", { text: "Sure?", provider: "faux-r", model: "thinker", thinking_level: "low" }));
+  expect((await waitForChat(chat.id, taskId)).thinking_level).toBe("low");
+  expect(efforts).toEqual(["high", "high", "low"]);
+
+  expect(await (await request("/api/ai/recent-models")).json()).toEqual([{ provider: "faux-r", model: "thinker", thinking_level: "low" }]);
 });
 
 test("Ask AI does not require full-read coverage, repairs unread citations, and hides internal nudges", async () => {

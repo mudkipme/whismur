@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { HTTPException } from "hono/http-exception";
 import type { ConversationId, SubmissionId } from "@earendil-works/pi-durable";
-import type { CreateMindmap, Mindmap, MindmapNode, SummaryStatus, SummaryUsage } from "@whismur/shared";
+import type { CreateMindmap, Mindmap, MindmapNode, SummaryStatus, SummaryUsage, ThinkingLevel } from "@whismur/shared";
 import type { TaskStore } from "../db";
 import type { EventHub } from "../events";
 import { type AgentRuntime, ctx, type LiveProgress } from "./agent";
@@ -15,6 +15,7 @@ interface MindmapRow {
   submission_id: SubmissionId | null;
   provider: string;
   model: string;
+  thinking_level: ThinkingLevel | null;
   status: SummaryStatus;
   root: string | null;
   error: string | null;
@@ -69,6 +70,7 @@ export class MindmapService {
       task_id: row.task_id,
       provider: row.provider,
       model: row.model,
+      thinking_level: row.thinking_level,
       status: row.status,
       root: row.root ? (JSON.parse(row.root) as MindmapNode) : drafting,
       activity: live?.call?.name === WRITE_MINDMAP ? "Drawing the mind map" : (live?.activity ?? (row.status === "running" ? "Starting" : null)),
@@ -96,22 +98,25 @@ export class MindmapService {
     if (!task) throw new HTTPException(404, { message: "Task not found" });
     if (task.status !== "completed") throw new HTTPException(409, { message: "Transcription is not complete" });
     if (task.segment_count === 0) throw new HTTPException(409, { message: "The transcription has no text to map." });
-    const provider = String(input?.provider ?? "");
-    const modelId = String(input?.model ?? "");
-    await this.providers.require(provider, modelId);
+    const choice = await this.providers.choose(input);
+    const { provider, model: modelId, thinking_level: thinkingLevel } = choice;
 
     const id = crypto.randomUUID().replaceAll("-", "");
     const now = new Date().toISOString();
     this.db
-      .query("INSERT INTO mindmaps (id, task_id, provider, model, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'running', ?, ?)")
-      .run(id, taskId, provider, modelId, now, now);
+      .query(
+        `INSERT INTO mindmaps (id, task_id, provider, model, thinking_level, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'running', ?, ?)`,
+      )
+      .run(id, taskId, provider, modelId, thinkingLevel, now, now);
+    this.providers.remember(choice);
     this.publish(this.row(id));
 
     try {
       const conversation = await this.agent.harness.createConversation(
         {
           ownership: { kind: "ownerless" },
-          agent: { model: { provider, modelId }, maxTurns: 200, extensions: this.agent.mindmapExtensions },
+          agent: { model: { provider, modelId }, thinkingLevel, maxTurns: 200, extensions: this.agent.mindmapExtensions },
         },
         ctx,
       );

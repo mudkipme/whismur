@@ -3,7 +3,9 @@ import { HTTPException } from "hono/http-exception";
 import {
   type Api,
   type AssistantMessageEventStream,
+  clampThinkingLevel,
   createProvider,
+  getSupportedThinkingLevels,
   lazyStream,
   type Model,
   type MutableModels,
@@ -15,7 +17,7 @@ import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completio
 import { bedrockProviderModule } from "@earendil-works/pi-ai/bedrock-provider";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
-import type { AiModel, AiProvider, CustomProviderInput } from "@whismur/shared";
+import { type AiModel, type AiModelChoice, type AiProvider, type CustomProviderInput, THINKING_LEVELS, type ThinkingLevel } from "@whismur/shared";
 import type { GpuLock } from "../gpu";
 import type { SqliteCredentialStore } from "./credentials";
 
@@ -26,6 +28,7 @@ setBedrockProviderModule(bedrockProviderModule);
 const CUSTOM_PREFIX = "custom-";
 const CUSTOM_CONTEXT_WINDOW = 128_000;
 const CUSTOM_MAX_TOKENS = 8192;
+const RECENT_LIMIT = 5;
 
 interface CustomProviderRow {
   id: string;
@@ -179,12 +182,41 @@ export class AiProviders {
     );
   }
 
-  /** Check that a model exists and its provider is connected. */
-  async require(providerId: string, modelId: string): Promise<void> {
-    if (!this.models.getModel(providerId, modelId)) throw new HTTPException(400, { message: "Choose an available model." });
-    if (!(await this.models.checkAuth(providerId).catch(() => undefined))) {
-      throw new HTTPException(400, { message: `Connect ${this.provider(providerId).name} first.` });
+  /** Check that a model exists and its provider is connected, and fit the effort to what the model accepts. */
+  async choose(input: Partial<AiModelChoice> | null): Promise<AiModelChoice> {
+    const provider = String(input?.provider ?? "");
+    const modelId = String(input?.model ?? "");
+    const model = this.models.getModel(provider, modelId);
+    if (!model) throw new HTTPException(400, { message: "Choose an available model." });
+    if (!(await this.models.checkAuth(provider).catch(() => undefined))) {
+      throw new HTTPException(400, { message: `Connect ${this.provider(provider).name} first.` });
     }
+    const level = input?.thinking_level ?? "off";
+    if (!THINKING_LEVELS.includes(level)) throw new HTTPException(400, { message: "Unknown reasoning effort." });
+    return { provider, model: modelId, thinking_level: clampThinkingLevel(model, level) };
+  }
+
+  /** Put a choice first among the recent ones. */
+  remember({ provider, model, thinking_level }: AiModelChoice): void {
+    this.db
+      .query(
+        `INSERT INTO ai_recent_models (provider, model, thinking_level, used_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (provider, model) DO UPDATE SET thinking_level = excluded.thinking_level, used_at = excluded.used_at`,
+      )
+      .run(provider, model, thinking_level, new Date().toISOString());
+  }
+
+  /** The latest choices whose model is still available, newest first. */
+  async recent(): Promise<AiModelChoice[]> {
+    const available = new Map((await this.models.getAvailable()).map((model) => [`${model.provider}/${model.id}`, model]));
+    return this.db
+      .query<AiModelChoice, []>("SELECT provider, model, thinking_level FROM ai_recent_models ORDER BY used_at DESC")
+      .all()
+      .flatMap((row) => {
+        const model = available.get(`${row.provider}/${row.model}`);
+        return model ? [{ ...row, thinking_level: clampThinkingLevel(model, row.thinking_level as ThinkingLevel) }] : [];
+      })
+      .slice(0, RECENT_LIMIT);
   }
 
   async available(): Promise<AiModel[]> {
@@ -195,6 +227,7 @@ export class AiProviders {
       id: model.id,
       name: model.name,
       reasoning: model.reasoning,
+      thinking_levels: getSupportedThinkingLevels(model),
       context_window: model.contextWindow,
     }));
   }

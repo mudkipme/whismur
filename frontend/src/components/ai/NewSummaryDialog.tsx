@@ -1,17 +1,16 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
-import { ApiError, createSummary, listAiModels, listTemplates, type Summary } from "@/api";
-import { ModelPicker, modelKey, remember, remembered } from "@/components/ai/ModelPicker";
+import { ApiError, createSummary, listTemplates, type Summary } from "@/api";
+import { EffortSelect, ModelPicker, remember, remembered, useModelChoice } from "@/components/ai/ModelPicker";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-const MODEL_KEY = "whismur.summary.model";
 const TEMPLATE_KEY = "whismur.summary.template";
 
 export function NewSummaryDialog({
@@ -24,19 +23,17 @@ export function NewSummaryDialog({
   onCreated: (summary: Summary) => void;
 }) {
   const templates = useQuery({ queryKey: ["ai-templates"], queryFn: listTemplates });
-  const models = useQuery({ queryKey: ["ai-models"], queryFn: listAiModels });
+  const queryClient = useQueryClient();
+  const models = useModelChoice();
   const [templateId, setTemplateId] = useState(() => remembered(TEMPLATE_KEY));
-  const [model, setModel] = useState(() => remembered(MODEL_KEY));
 
   const template = templates.data?.find((t) => t.id === templateId) ?? templates.data?.[0];
-  const selectedModel =
-    models.data?.find((m) => modelKey(m) === model) ?? (models.data?.length === 1 ? models.data[0] : undefined);
 
   const create = useMutation({
-    mutationFn: () => createSummary(taskId, { template_id: template!.id, provider: selectedModel!.provider, model: selectedModel!.id }),
+    mutationFn: () => createSummary(taskId, { template_id: template!.id, ...models.choice! }),
     onSuccess: (summary) => {
       remember(TEMPLATE_KEY, template!.id);
-      remember(MODEL_KEY, modelKey(selectedModel!));
+      void queryClient.invalidateQueries({ queryKey: ["ai-recent-models"] });
       onCreated(summary);
       onOpenChange(false);
     },
@@ -56,7 +53,7 @@ export function NewSummaryDialog({
           <div className="flex items-center justify-center gap-2 py-8 text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" /> Loading…
           </div>
-        ) : !models.data?.length ? (
+        ) : !models.models.length ? (
           <p className="py-4 text-sm text-muted-foreground">
             No AI provider is connected yet.{" "}
             <Link to="/ai" className="underline">
@@ -83,8 +80,14 @@ export function NewSummaryDialog({
             </div>
             <div className="space-y-2">
               <Label>Model</Label>
-              <ModelPicker models={models.data} value={selectedModel ? modelKey(selectedModel) : ""} onChange={setModel} />
+              <ModelPicker models={models.models} recent={models.recent} value={models.choice} onChange={models.setChoice} />
             </div>
+            {models.model && models.model.thinking_levels.length > 1 ? (
+              <div className="flex items-center justify-between gap-4">
+                <Label htmlFor="summary-effort">Reasoning effort</Label>
+                <EffortSelect model={models.model} value={models.choice} onChange={models.setChoice} id="summary-effort" className="w-40" />
+              </div>
+            ) : null}
           </div>
         )}
 
@@ -92,7 +95,7 @@ export function NewSummaryDialog({
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={!template || !selectedModel || create.isPending} onClick={() => create.mutate()}>
+          <Button disabled={!template || !models.choice || create.isPending} onClick={() => create.mutate()}>
             {create.isPending ? <Loader2 className="animate-spin" /> : null}
             Summarize
           </Button>
