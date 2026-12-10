@@ -113,23 +113,23 @@ function ModelRow({
           </Badge>
           <Badge variant="outline">{model.license}</Badge>
         </div>
-        <p className="text-sm text-muted-foreground">{model.vram_estimate}</p>
-        {model.alignment_model && (
+        {model.vram_estimate && <p className="text-sm text-muted-foreground">{model.vram_estimate}</p>}
+        {model.alignment_model && !model.alignment_downloaded && (
           <p className="text-sm text-muted-foreground">
-            Precise timestamps and speaker labels require {model.alignment_model}: {model.alignment_downloaded ? "ready" : "download below"}.
+            Requires {model.alignment_model} for timestamps and speaker labels.
           </p>
         )}
         {model.role !== "diarization" && (
           <p className="text-xs text-muted-foreground">
-            {model.languages.length ? model.languages.join(", ") : "Multilingual, including English and Mandarin"}
+            {model.languages.length ? model.languages.join(", ") : "Multilingual"}
           </p>
         )}
         <a href={model.model_url} target="_blank" rel="noreferrer" className="text-sm underline">
-          Model card and license
+          Model card
         </a>
         {!model.runtime_available && (
           <p className="text-sm text-muted-foreground">
-            {model.role === "diarization" ? "Requires the CUDA sherpa-onnx wheel from the engine requirements." : "Requires the optional Transformers runtime. See the README setup instructions."}
+            {model.role === "diarization" ? "Requires CUDA sherpa-onnx." : "Requires the Transformers runtime."}
           </p>
         )}
         {model.download_error && <p role="alert" className="text-sm text-destructive">{model.download_error}</p>}
@@ -200,10 +200,6 @@ export default function ModelsPage() {
         <GpuStatus />
       </div>
 
-      <p className="text-sm text-muted-foreground">
-        For English and Mandarin, start with Qwen3-ASR plus its shared aligner for subtitles, or Whisper Turbo.
-        Memory figures are planning estimates for one task at a time, not measured GPU requirements.
-      </p>
       {isLoading ? (
         <div className="flex items-center justify-center gap-2 py-10 text-muted-foreground">
           <Loader2 className="h-5 w-5 animate-spin" /> Loading models…

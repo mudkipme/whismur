@@ -24,7 +24,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -225,9 +224,6 @@ export function NewTranscription() {
     <Card>
       <CardHeader className="p-4 sm:p-6">
         <CardTitle className="text-xl">New transcription</CardTitle>
-        <CardDescription>
-          Upload a file, paste a URL, or record from your microphone.
-        </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5 p-4 pt-0 sm:p-6 sm:pt-0">
         <Tabs value={tab} onValueChange={(v) => setTab(v as SourceType)}>
@@ -346,13 +342,9 @@ export function NewTranscription() {
                 </span>
               ) : recordedBlob ? (
                 <span className="text-xs text-muted-foreground">
-                  Recording ready to transcribe
+                  Recording ready
                 </span>
-              ) : (
-                <span className="text-xs text-muted-foreground">
-                  Press record to capture audio
-                </span>
-              )}
+              ) : null}
             </div>
           </TabsContent>
         </Tabs>
@@ -417,19 +409,11 @@ export function NewTranscription() {
           </div>
         </div>
 
-        {selectedModelInfo && (
-          <div className="space-y-1 text-xs text-muted-foreground">
-            <p>{selectedModelInfo.description}</p>
-            {alignerMissing ? (
-              <p>
-                Download {selectedModelInfo.alignment_model} from{" "}
-                <Link to="/models" className="underline">Models</Link> for precise timestamps and speaker labels.
-              </p>
-            ) : selectedModelInfo.alignment_model ? (
-              <p>Word timing runs as a second pass for {selectedModelInfo.timestamp_languages.join(", ")}.</p>
-            ) : null}
-            {!selectedModelInfo.timestamps && <p>This model times the transcript in chunks of about 20 seconds.</p>}
-          </div>
+        {alignerMissing && selectedModelInfo?.alignment_model && (
+          <p className="text-xs text-muted-foreground">
+            Download {selectedModelInfo.alignment_model} in{" "}
+            <Link to="/models" className="underline">Models</Link> for precise timestamps and speaker labels.
+          </p>
         )}
 
         {supportsSpeakerLabels && (

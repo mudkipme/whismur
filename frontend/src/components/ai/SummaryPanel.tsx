@@ -123,7 +123,6 @@ export function SummaryPanel({
     return (
       <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-12 text-center">
         <Sparkles className="h-8 w-8 text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">Let an AI model read the transcript and write a summary.</p>
         <Button onClick={() => setCreating(true)}>
           <Sparkles /> Summarize
         </Button>

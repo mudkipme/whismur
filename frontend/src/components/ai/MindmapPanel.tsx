@@ -317,7 +317,6 @@ export function MindmapPanel({
     return (
       <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed py-12 text-center">
         <Network className="h-8 w-8 text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">Let an AI model read the transcript and draw a mind map.</p>
         <Button onClick={() => setCreating(true)}>
           <Network /> Create mind map
         </Button>

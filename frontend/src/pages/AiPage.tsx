@@ -25,7 +25,7 @@ import {
 import { LoginDialog } from "@/components/ai/LoginDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -187,8 +187,7 @@ function AddEndpointDialog({ onOpenChange }: { onOpenChange: (open: boolean) => 
       <DialogContent>
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle>Add an OpenAI-compatible endpoint</DialogTitle>
-            <DialogDescription>For Ollama, vLLM, LM Studio, llama.cpp and similar servers. Models are listed from the endpoint.</DialogDescription>
+            <DialogTitle>Add OpenAI-compatible endpoint</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="endpoint-name">Name</Label>
@@ -207,7 +206,7 @@ function AddEndpointDialog({ onOpenChange }: { onOpenChange: (open: boolean) => 
               <input type="checkbox" className="size-4 accent-primary" checked={local} onChange={(e) => setLocal(e.target.checked)} />
               Local LLM
             </Label>
-            <p className="text-xs text-muted-foreground">Takes turns with transcriptions on this GPU, unloading the transcription model first.</p>
+            <p className="text-xs text-muted-foreground">Shares this GPU with transcriptions.</p>
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
@@ -315,10 +314,6 @@ function TemplateDialog({
         <form onSubmit={submit} className="space-y-4">
           <DialogHeader>
             <DialogTitle>{template.id ? "Edit template" : "New template"}</DialogTitle>
-            <DialogDescription>
-              Tell the model what to write. It reads the whole transcript first and answers in Markdown, in the transcript’s language
-              unless you ask for another.
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="template-name">Name</Label>

@@ -235,7 +235,6 @@ export function ChatPanel({
         {empty ? (
           <div className="flex flex-col items-center gap-4 py-8 text-center">
             <MessagesSquare className="h-8 w-8 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">Ask anything about this recording.</p>
             <div className="flex max-w-xl flex-wrap justify-center gap-2">
               {SUGGESTIONS.map((suggestion) => (
                 <Button
