@@ -33,7 +33,6 @@ class ModelInfo(BaseModel):
     model_url: str
     vram_estimate: str
     recommended: bool
-    runtime_available: bool
     is_default: bool
     role: str = "transcription"
     alignment_model: Optional[str] = None
@@ -47,5 +46,5 @@ class MessageResponse(BaseModel):
 
 class GpuInfo(BaseModel):
     available: bool
-    device_count: int
-    compute_type: str
+    backend: str
+    devices: list[str]

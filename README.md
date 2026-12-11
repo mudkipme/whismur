@@ -25,7 +25,7 @@
   <img src="docs/public/screenshots/new-transcription-light.webp" alt="Starting a new transcription in Whismur">
 </picture>
 
-Whismur turns recordings, videos and links into timestamped transcripts that you can read along with, search, export as subtitles, and explore with AI. Transcription runs locally on your NVIDIA GPU, so your audio never leaves your machine.
+Whismur turns recordings, videos and links into timestamped transcripts that you can read along with, search, export as subtitles, and explore with AI. Transcription runs locally on your NVIDIA, AMD or Intel GPU, so your audio never leaves your machine.
 
 ## Features
 
@@ -51,7 +51,16 @@ docker run -d --name whismur --gpus all \
   ghcr.io/mudkipme/whismur:latest
 ```
 
-Open <http://localhost:8000>, download a model from **Models**, and start transcribing from **Tasks**. The [getting started guide](https://whismur.carmel.works/guide/getting-started) covers Docker Compose, model choice and updates.
+For an AMD or Intel GPU, or a much smaller image on NVIDIA, use the Vulkan image instead. On AMD and Intel, pass `--device /dev/dri` in place of `--gpus all`:
+
+```bash
+docker run -d --name whismur --device /dev/dri \
+  -p 8000:8000 -v whismur-data:/data \
+  --restart unless-stopped \
+  ghcr.io/mudkipme/whismur:latest-vulkan
+```
+
+Open <http://localhost:8000>, download a model from **Models**, and start transcribing from **Tasks**. The [getting started guide](https://whismur.carmel.works/guide/getting-started) compares the two images and covers Docker Compose, model choice and updates.
 
 > [!WARNING]
 > Whismur has no login. Anyone who can reach it can read your transcriptions and use your connected AI providers, so keep it on a trusted network or behind an authenticating reverse proxy.
@@ -75,7 +84,7 @@ The two apps work independently (Whismur for iOS stores everything on device and
 
 | | Self-hosted web app | iPhone & iPad app |
 | --- | --- | --- |
-| **Speech engine** | Open-weight models on your NVIDIA GPU (Qwen3-ASR, Whisper, Parakeet, Granite) | On-device Apple Speech (works offline once language models download) |
+| **Speech engine** | Open-weight models on your GPU (Qwen3-ASR, Whisper, Parakeet, Granite) | On-device Apple Speech (works offline once language models download) |
 | **Sources** | File upload, YouTube / yt-dlp links, browser microphone | Background recorder, Files audio/video import, Share Sheet from Voice Memos |
 | **Speaker labels** | Voice-based speaker detection | Optional pause-based estimated labels |
 | **Editing & organization** | Read-only transcripts, title search | Inline passage corrections with revision history, folders, full-text transcript search, Trash |

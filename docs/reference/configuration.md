@@ -8,7 +8,7 @@ Whismur is configured with environment variables. The defaults suit most setups;
 | `WHISMUR_PORT` | `8000` | HTTP port |
 | `WHISMUR_HOST` | `0.0.0.0` | Address to listen on |
 | `WHISMUR_DEFAULT_MODEL` | `large-v3-turbo` | Model used when an API request doesn't name one |
-| `WHISMUR_COMPUTE_TYPE` | `int8_float16` | CTranslate2 compute type for Whisper models, such as `float16` or `int8_float16` |
+| `WHISMUR_COMPUTE_TYPE` | `int8_float16` | CTranslate2 compute type for Whisper models on the CUDA image, such as `float16` or `int8_float16` |
 | `WHISMUR_CHUNK_SECONDS` | `20` | Audio chunk length for Qwen, Parakeet and Granite, 5–30 seconds. Smaller uses less VRAM |
 | `WHISMUR_IDLE_UNLOAD_SECONDS` | `300` | Unload the model from the GPU after this many idle seconds. `0` keeps it loaded |
 | `WHISMUR_VRAM_WAIT_SECONDS` | `600` | How long a transcription waits for enough free VRAM to load its model before failing |
@@ -38,11 +38,3 @@ services:
 | `models/` | Downloaded models |
 
 Back up the whole directory (or Docker volume) to keep everything. Stop the container first so the databases are consistent.
-
-## Smaller image without Transformers
-
-The published image includes PyTorch and Transformers for the Qwen, Parakeet and Granite models. To build a smaller image that only runs Whisper:
-
-```bash
-docker build --build-arg INSTALL_TRANSFORMERS=0 -t whismur .
-```

@@ -18,17 +18,23 @@ Both processes share a data directory:
 export WHISMUR_DATA_DIR=$PWD/data
 ```
 
-**Engine.** Needs Python 3.10+ and an NVIDIA GPU with CUDA/cuDNN to transcribe.
+**Engine.** Needs Python 3.10+ and a GPU to transcribe: NVIDIA with CUDA/cuDNN for the CUDA backend, or any GPU with a Vulkan driver (and the Vulkan loader, `libvulkan1`) for the Vulkan backend. Install one backend:
 
 ```bash
 cd engine
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-# Optional: Qwen3-ASR, Parakeet and Granite
+
+# CUDA
 pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu128
-pip install -r requirements-transformers.txt
+pip install -r requirements-cuda.txt
+
+# or Vulkan
+pip install -r requirements-vulkan.txt
+
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 ```
+
+The engine uses whichever backend is installed; set `WHISMUR_BACKEND=cuda` or `vulkan` to choose when both are.
 
 **Server and web app.** Needs [Bun](https://bun.sh), plus `ffmpeg` and `yt-dlp` on your `PATH`.
 
@@ -48,19 +54,20 @@ bun run build
 
 cd engine
 pip install pytest httpx
-python -m pytest tests -q   # install both requirements files for all tests
+python -m pytest tests -q   # tests for the other backend are skipped
 ```
 
-CI runs the typecheck, server tests and frontend build on every pull request, and byte-compiles the engine (CI runners have no GPU).
+CI runs the typecheck, server tests and frontend build on every pull request, and the engine tests with the Vulkan backend, which don't need a GPU.
 
 ## Docker image
 
 ```bash
-docker build -t whismur .
+docker build -t whismur .                                   # CUDA
+docker build --build-arg BACKEND=vulkan -t whismur:vulkan .  # Vulkan
 docker run --gpus all -p 8000:8000 -v whismur-data:/data whismur
 ```
 
-`docker compose up --build` builds from source with the bundled `docker-compose.yaml`. Pushes to `main` publish `ghcr.io/mudkipme/whismur:latest`, and `v*` tags publish a matching image tag.
+`docker compose up --build` builds from source with the bundled `docker-compose.yaml`. Pushes to `main` publish `ghcr.io/mudkipme/whismur:latest` and `latest-vulkan`, and `v*` tags publish matching image tags, with a `-vulkan` suffix for the Vulkan image.
 
 ## Documentation
 

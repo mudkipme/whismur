@@ -1,19 +1,37 @@
 # Getting started
 
-Whismur runs on your own machine as a single Docker container. Audio is transcribed locally on your NVIDIA GPU; nothing leaves your network unless you connect an AI provider for summaries, mind maps or chat.
+Whismur runs on your own machine as a single Docker container. Audio is transcribed locally on your GPU; nothing leaves your network unless you connect an AI provider for summaries, mind maps or chat.
 
 ::: tip Looking for iPhone & iPad?
 Whismur is also available as a standalone iPhone and iPad app that transcribes on device with Apple Speech—no server or GPU required. Join the beta on [TestFlight](https://testflight.apple.com/join/Sr8vSe5b) or see [iPhone & iPad app](./ios) for features and how it compares with the web app.
 :::
 
+## Choose an image
+
+Whismur comes as two images. Your data works with either, so you can switch later.
+
+| | `latest` (CUDA) | `latest-vulkan` (Vulkan) |
+| --- | --- | --- |
+| GPU | NVIDIA | NVIDIA, AMD or Intel |
+| Image size | About 14 GB | About 1 GB |
+| Models | All, including Granite | All except Granite, quantized to 8 bits |
+| VRAM for the recommended models | 4–8 GB | 2–4 GB |
+| Speaker detection | On the GPU | On the CPU, about 5 minutes per hour of audio |
+| Whisper | Skips non-speech, reports how sure it is of the language | Skips only digital silence |
+| Qwen's language | Reported by the model | Detected from the transcript, so Cantonese shows as Chinese |
+| Qwen word timing | 9 languages | Also Japanese and Korean |
+
+On NVIDIA, choose `latest` unless disk space matters more to you. Models are downloaded separately for each image, so switching images means downloading them again.
+
 ## Requirements
 
-- An **NVIDIA GPU**. 4–8 GB of VRAM covers the recommended models; see [Choosing a model](./models).
-- A recent NVIDIA driver that supports **CUDA 12.8**. Check that `nvidia-smi` works on the host.
-- **Docker** with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), so containers can use the GPU.
-- Disk space for the image (several gigabytes, mostly CUDA and PyTorch) plus the models you download.
+- A **GPU** as listed above. See [Choosing a model](./models) for how much VRAM each model needs.
+- **Docker**.
+- On NVIDIA, a recent driver (for the CUDA image, one that supports **CUDA 12.8**) and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), so containers can use the GPU. Check that `nvidia-smi` works on the host.
+- On AMD and Intel, nothing else: the Vulkan image includes the Mesa drivers.
+- Disk space for the image plus the models you download.
 
-Confirm that Docker can see your GPU before going further:
+On NVIDIA, confirm that Docker can see your GPU before going further:
 
 ```bash
 docker run --rm --gpus all nvidia/cuda:12.8.1-base-ubuntu24.04 nvidia-smi
@@ -47,6 +65,13 @@ volumes:
   whismur-data:
 ```
 
+For the Vulkan image, use `ghcr.io/mudkipme/whismur:latest-vulkan`. On AMD or Intel, also replace the `deploy` section with:
+
+```yaml
+    devices:
+      - /dev/dri:/dev/dri
+```
+
 Then start it:
 
 ```bash
@@ -61,6 +86,8 @@ docker run -d --name whismur --gpus all \
   --restart unless-stopped \
   ghcr.io/mudkipme/whismur:latest
 ```
+
+For the Vulkan image, use `ghcr.io/mudkipme/whismur:latest-vulkan`, and on AMD or Intel pass `--device /dev/dri` instead of `--gpus all`.
 
 Open <http://localhost:8000>.
 

@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
 from .. import model_manager
-from ..catalog import CATALOG, runtime_available, validate_options
+from ..catalog import CATALOG, validate_options
 from ..schemas import JobOptions, JobRequest, MessageResponse
 from ..worker import TERMINAL_EVENTS, Job, worker
 
@@ -27,8 +27,6 @@ def check_options(options: JobOptions) -> None:
         validate_options(options.model, options.language, options.speaker_labels)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
-    if not runtime_available(CATALOG[options.model]):
-        raise HTTPException(status_code=400, detail="Install engine/requirements-transformers.txt and restart to use this model.")
     if not model_manager.is_downloaded(options.model):
         raise HTTPException(status_code=400, detail=f"Model '{options.model}' is not downloaded. Download it first.")
     aligner = CATALOG[options.model].alignment_model

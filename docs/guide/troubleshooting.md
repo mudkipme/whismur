@@ -9,12 +9,22 @@ Whismur can't see your GPU from inside the container.
 3. Make sure the container was started with `--gpus all`, or with the `deploy.resources` section from the [Compose example](./getting-started#docker-compose).
 4. Update the driver if it doesn't support CUDA 12.8.
 
+The CUDA image only supports NVIDIA. For AMD or Intel, use the Vulkan image (see [Choose an image](./getting-started#choose-an-image)).
+
+## "No Vulkan GPU available"
+
+The Vulkan image can't see your GPU from inside the container. `docker logs whismur` shows what the Vulkan driver reported.
+
+- On NVIDIA, follow the steps above; the container needs `--gpus all` either way.
+- On AMD or Intel, check that `/dev/dri` exists on the host and that the container was started with `--device /dev/dri`, or with the `devices` section from the [Compose example](./getting-started#docker-compose).
+
 ## The GPU runs out of memory
 
 - Close other programs using the GPU, such as games, other AI tools or a second Whismur.
 - Use a smaller model, for example **qwen3-asr-0.6b** instead of 1.7b.
 - Lower `WHISMUR_CHUNK_SECONDS` to `10` for the Qwen, Parakeet and Granite models.
-- For Whisper, `WHISMUR_COMPUTE_TYPE=int8_float16` (the default) uses the least memory.
+- For Whisper on the CUDA image, `WHISMUR_COMPUTE_TYPE=int8_float16` (the default) uses the least memory.
+- The Vulkan image needs about half the VRAM for the same model.
 
 When there isn't enough free VRAM to load a model, the transcription shows as queued and waits for it, for up to 10 minutes (`WHISMUR_VRAM_WAIT_SECONDS`), then fails. A local LLM server usually keeps its model loaded after answering: Ollama unloads it after five minutes by default (`OLLAMA_KEEP_ALIVE`), while llama.cpp and vLLM keep it until they stop.
 
@@ -30,7 +40,7 @@ Browsers only allow microphone access on `localhost` or over HTTPS. Open Whismur
 
 ## Some speech is missing or mistimed
 
-- Long recordings are processed in chunks of about 20 seconds. Quiet moments are preferred as split points, but continuous speech may be cut mid-word.
+- Long recordings are processed in chunks of about 20 seconds (30 for Whisper on the Vulkan image). Quiet moments are preferred as split points, but continuous speech may be cut mid-word.
 - Qwen can skip short passages in a second language inside a longer one. Compare with **large-v3** if a mixed-language recording matters.
 - Alignment times the words the model recognized; it can't recover speech the model left out.
 

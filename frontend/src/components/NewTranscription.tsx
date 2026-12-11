@@ -87,7 +87,7 @@ export function NewTranscription() {
   const timerRef = useRef<number | null>(null);
 
   const transcriptionModels = models.filter((m) => m.role === "transcription");
-  const downloaded = transcriptionModels.filter((m) => m.downloaded && m.runtime_available);
+  const downloaded = transcriptionModels.filter((m) => m.downloaded);
 
   useEffect(() => {
     if (!model && downloaded.length > 0) {
@@ -98,7 +98,7 @@ export function NewTranscription() {
   const selectedModelInfo: ModelInfo | undefined = models.find(
     (m) => m.name === model,
   );
-  const needsDownload = Boolean(model) && (!selectedModelInfo?.downloaded || !selectedModelInfo.runtime_available);
+  const needsDownload = Boolean(model) && !selectedModelInfo?.downloaded;
   const supportsHint = selectedModelInfo?.supports_language_hint ?? true;
   const supportsSpeakerLabels = selectedModelInfo?.timestamps;
   const speakerLabels = Boolean(supportsSpeakerLabels && speakerLabelsEnabled);
@@ -106,7 +106,7 @@ export function NewTranscription() {
   const needsAligner = speakerLabels && alignerMissing;
   const speakerModels = models.filter((m) => m.role === "diarization");
   const needsSpeakerModels = speakerLabels && (
-    speakerModels.length === 0 || speakerModels.some((m) => !m.downloaded || !m.runtime_available)
+    speakerModels.length === 0 || speakerModels.some((m) => !m.downloaded)
   );
 
   useEffect(() => {
@@ -363,10 +363,10 @@ export function NewTranscription() {
                     <SelectItem
                       key={m.name}
                       value={m.name}
-                      disabled={!m.downloaded || !m.runtime_available}
+                      disabled={!m.downloaded}
                     >
                       {m.name}
-                      {!m.runtime_available ? " (runtime required)" : m.downloaded ? "" : " (not downloaded)"}
+                      {m.downloaded ? "" : " (not downloaded)"}
                     </SelectItem>
                   ))}
                 </SelectGroup>

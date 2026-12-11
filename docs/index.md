@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Whismur
   text: Private transcription on your GPU or iPhone
-  tagline: Turn recordings, videos and links into searchable, timestamped transcripts. Summarize them, map them out and ask questions—self-hosted on your NVIDIA GPU or on device on iPhone and iPad.
+  tagline: Turn recordings, videos and links into searchable, timestamped transcripts. Summarize them, map them out and ask questions—self-hosted on your own GPU or on device on iPhone and iPad.
   image:
     src: /logo.svg
     alt: Whismur

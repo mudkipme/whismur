@@ -74,7 +74,6 @@ export interface ModelInfo {
   model_url: string;
   vram_estimate: string;
   recommended: boolean;
-  runtime_available: boolean;
   is_default: boolean;
   role: "transcription" | "alignment" | "diarization";
   alignment_model: string | null;
@@ -84,8 +83,8 @@ export interface ModelInfo {
 
 export interface GpuInfo {
   available: boolean;
-  device_count: number;
-  compute_type: string;
+  backend: "cuda" | "vulkan";
+  devices: string[];
 }
 
 export interface Message {

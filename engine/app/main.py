@@ -14,7 +14,7 @@ from . import __version__
 from .config import settings
 from .events import broker
 from .routers import events, jobs, models, system
-from .transcriber import gpu_available
+from .gpu import gpu_available, no_gpu_message
 from .worker import worker
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -26,8 +26,7 @@ async def lifespan(app: FastAPI):
     settings.ensure_dirs()
     broker.bind_loop(asyncio.get_running_loop())
     if not gpu_available():
-        logger.warning("No CUDA device detected — transcription jobs will fail. "
-                       "Whismur is designed to run on an NVIDIA GPU.")
+        logger.warning("%s Transcription jobs will fail.", no_gpu_message())
     worker.start()
     yield
     worker.stop()

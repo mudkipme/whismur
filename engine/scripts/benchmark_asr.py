@@ -1,13 +1,11 @@
-"""Measure one local ASR model on real audio, including sampled process VRAM.
+"""Measure one local ASR model on real audio, including sampled GPU memory.
 
 Run from engine: python scripts/benchmark_asr.py --model qwen3-asr-0.6b \
     --audio speech.wav --download
 """
 import argparse
 import json
-import os
 from pathlib import Path
-import subprocess
 import sys
 import threading
 import time
@@ -17,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import model_manager
 from app.catalog import CATALOG, validate_options
 from app.config import settings
+from app.gpu import gpu_memory
 from app.transcriber import transcriber
 
 
@@ -41,20 +40,14 @@ def main():
 
     done = threading.Event()
     peak_mib = []
+    baseline = gpu_memory()
 
     def monitor():
+        # Device-wide usage above the starting point; Vulkan has no per-process view.
         while not done.is_set():
-            try:
-                output = subprocess.run(
-                    ['nvidia-smi', '--query-compute-apps=pid,used_gpu_memory', '--format=csv,noheader,nounits'],
-                    capture_output=True, text=True, timeout=2, check=True,
-                ).stdout
-                for line in output.splitlines():
-                    pid, memory = (value.strip() for value in line.split(','))
-                    if pid == str(os.getpid()):
-                        peak_mib.append(int(memory))
-            except (OSError, ValueError, subprocess.SubprocessError):
-                pass  # Some drivers do not expose per-process memory.
+            memory = gpu_memory()
+            if memory is not None and baseline is not None:
+                peak_mib.append((baseline[0] - memory[0]) // 2 ** 20)
             done.wait(0.25)
 
     thread = threading.Thread(target=monitor, daemon=True)
@@ -72,7 +65,7 @@ def main():
             'load_seconds': round(load_seconds, 3),
             'inference_seconds': round(inference_seconds, 3),
             'audio_seconds': result.duration,
-            'sampled_peak_process_mib': max(peak_mib) if peak_mib else None,
+            'sampled_peak_device_mib': max(peak_mib) if peak_mib else None,
             'language': result.language,
             'text': '\n'.join(s.text for s in result.segments),
             'segments': [s.to_json() for s in result.segments],

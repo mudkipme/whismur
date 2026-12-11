@@ -1,4 +1,4 @@
-"""Serialized faster-whisper / native Transformers inference — GPU only.
+"""Serialized GPU inference on the configured backend (CUDA or Vulkan).
 
 A single process-wide :class:`Transcriber` lazily loads one ASR model at
 a time and keeps it resident (optionally) so consecutive tasks using the same
@@ -7,17 +7,13 @@ is naturally serialized.
 """
 from __future__ import annotations
 
-import gc
 import logging
-import sys
 import time
 from typing import Callable, List, Optional
 
-import ctranslate2
-from faster_whisper import WhisperModel
-
 from .config import settings
 from .catalog import CATALOG, validate_options
+from .gpu import gpu_available, gpu_memory, no_gpu_message
 from .model_manager import model_path, speaker_model_files
 from .segments import Segment
 
@@ -29,33 +25,10 @@ class CancelledError(Exception):
 
 
 class NoGpuError(RuntimeError):
-    """Raised when no CUDA device is available (this app is GPU-only)."""
+    """Raised when no usable GPU is available (this app is GPU-only)."""
 
-
-def cuda_device_count() -> int:
-    try:
-        return ctranslate2.get_cuda_device_count()
-    except Exception:  # pragma: no cover - defensive
-        return 0
-
-
-def gpu_available() -> bool:
-    return cuda_device_count() > 0
-
-
-def gpu_memory() -> Optional[tuple[int, int]]:
-    """Free and total bytes on the first GPU, or None when NVML can't tell."""
-    try:
-        import pynvml
-
-        pynvml.nvmlInit()
-        try:
-            info = pynvml.nvmlDeviceGetMemoryInfo(pynvml.nvmlDeviceGetHandleByIndex(0))
-            return int(info.free), int(info.total)
-        finally:
-            pynvml.nvmlShutdown()
-    except Exception:
-        return None
+    def __init__(self) -> None:
+        super().__init__(no_gpu_message())
 
 
 _GB = 1024 ** 3
@@ -88,55 +61,32 @@ class Transcriber:
         return self._model_name
 
     def _free(self) -> None:
-        """Release the current model's VRAM.
-
-        Dropping the only reference lets CPython refcounting run the
-        CTranslate2 destructor immediately; gc.collect() also reclaims any
-        reference cycles so the device memory is returned right away.
-        """
         if self._model is not None:
             logger.info("Freeing model %s from VRAM", self._model_name)
+            self._model.release()
         self._model = None
         self._model_name = None
-        gc.collect()
-        torch = sys.modules.get("torch")
-        if torch is not None and torch.cuda.is_available():
-            torch.cuda.empty_cache()
 
     def _load(self, model_name: str):
         if self._model is not None and self._model_name == model_name:
             return self._model
 
         if not gpu_available():
-            raise NoGpuError(
-                "No CUDA device available. Whismur requires an NVIDIA GPU."
-            )
+            raise NoGpuError()
 
         # Free the previous model's VRAM *before* allocating the next one, so
-        # switching models doesn't transiently hold both in memory (avoids OOM
-        # when going e.g. large-v3 -> qwen3-asr-1.7b).
+        # switching models doesn't transiently hold both in memory.
         self._free()
 
         path = model_path(model_name)
         if path is None:
             raise RuntimeError(f"Model '{model_name}' is missing or incomplete. Download it again.")
-        if CATALOG[model_name].engine != "faster-whisper":
-            from .transformer_backend import TransformerBackend
-            self._model = TransformerBackend(model_name, path)
-            self._model_name = model_name
-            return self._model
+        from .backends import load
 
-        logger.info("Loading model %s on cuda (%s)", model_name, settings.compute_type)
-        model = WhisperModel(
-            model_size_or_path=str(path),
-            device="cuda",
-            compute_type=settings.compute_type,
-            download_root=str(settings.models_dir),
-            local_files_only=True,  # downloads are managed explicitly, not here
-        )
-        self._model = model
+        logger.info("Loading model %s on %s", model_name, settings.backend)
+        self._model = load(model_name, path)
         self._model_name = model_name
-        return model
+        return self._model
 
     def unload(self) -> None:
         self._free()
@@ -188,7 +138,7 @@ class Transcriber:
         """Transcribe an audio file.
 
         ``language=None`` auto-detects. ``on_progress`` receives a 0..1 ratio.
-        ``should_cancel`` is polled per segment; returning True raises
+        ``should_cancel`` is polled per chunk; returning True raises
         :class:`CancelledError`. Qwen uses its aligner whenever it is downloaded.
         ``on_wait`` is told when the job starts and stops waiting for free VRAM.
         """
@@ -204,73 +154,34 @@ class Transcriber:
             alignment_path = model_path(aligner)
             if alignment_path is None and speaker_labels:
                 raise RuntimeError(f"Download '{aligner}' from Models for Qwen speaker labels.")
-        if speaker_labels or self._model_name != model_name:
+        # CUDA speaker detection runs on the GPU too, so it gets the GPU to itself.
+        gpu_diarization = speaker_labels and settings.backend == "cuda"
+        if gpu_diarization or self._model_name != model_name:
             self._free()
             self._wait_for_vram(model_name, check_cancel, on_wait)
         speakers = None
         if speaker_labels:
-            if not gpu_available():
-                raise NoGpuError(
-                    "No CUDA device available. Whismur requires an NVIDIA GPU."
-                )
-            self._free()
             from .speaker_labels import detect_speakers
 
+            if gpu_diarization and not gpu_available():
+                raise NoGpuError()
             speakers = detect_speakers(audio_path, speaker_model_files(), check_cancel)
             if on_progress is not None:
                 report_progress = on_progress
                 report_progress(0.2)
                 on_progress = lambda ratio: report_progress(0.2 + 0.8 * ratio)
         model = self._load(model_name)
-        speaker_options = {"speaker_at": speakers.speaker_at} if speakers is not None else {}
+        options = {"speaker_at": speakers.speaker_at} if speakers is not None else {}
         if alignment_path is not None:
-            try:
-                check_cancel()
-                return TranscriptionResult(*model.transcribe(
-                    audio_path, language, on_progress, check_cancel, alignment_path=alignment_path, **speaker_options,
-                ))
-            finally:
-                # The two-pass backend releases ASR before loading alignment.
-                # It cannot remain cached as a ready ASR model after that.
-                model.release()
-                self._free()
-        check_cancel()
-        if CATALOG[model_name].engine != "faster-whisper":
-            return TranscriptionResult(*model.transcribe(audio_path, language, on_progress, check_cancel, **speaker_options))
-
-        segments_gen, info = model.transcribe(
-            audio_path,
-            language=language,  # None -> auto-detect
-            beam_size=5,
-            vad_filter=True,
-            word_timestamps=speaker_labels,
-        )
-
-        duration = float(info.duration or 0.0)
-        results: List[Segment] = []
-        for seg in segments_gen:
+            options["alignment_path"] = alignment_path
+        try:
             check_cancel()
-            if speakers is not None:
-                results.extend(speakers.whisper_segments(seg))
-            else:
-                results.append(Segment(start=seg.start, end=seg.end, text=seg.text))
-            if on_progress is not None and duration > 0:
-                on_progress(min(seg.end / duration, 1.0))
-
-        check_cancel()
-        if on_progress is not None:
-            on_progress(1.0)
-
-        return TranscriptionResult(
-            segments=results,
-            language=info.language,
-            language_probability=(
-                float(info.language_probability)
-                if info.language_probability is not None
-                else None
-            ),
-            duration=duration,
-        )
+            return TranscriptionResult(*model.transcribe(audio_path, language, on_progress, check_cancel, **options))
+        finally:
+            # The two-pass backend releases ASR before loading alignment.
+            # It cannot remain cached as a ready ASR model after that.
+            if alignment_path is not None:
+                self._free()
 
 
 # Process-wide singleton (the GPU worker is the only consumer).

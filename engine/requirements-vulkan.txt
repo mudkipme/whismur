@@ -1,0 +1,13 @@
+# Vulkan backend for NVIDIA, AMD and Intel GPUs.
+-r requirements.txt
+
+# Whisper, Qwen3-ASR, Parakeet and the Qwen aligner through ggml. The wheel
+# bundles ggml; it needs the system Vulkan loader (libvulkan.so.1).
+--extra-index-url https://crispstrobe.github.io/CrispASR/whl/vulkan/
+crispasr==0.8.58+vulkan
+
+# Qwen3-ASR transcript language; the lite model ships inside the wheel.
+fast-langdetect==1.2.0
+
+# Local speaker diarization on the CPU.
+sherpa-onnx==2.0.3

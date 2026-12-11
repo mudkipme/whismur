@@ -6,7 +6,7 @@ from typing import List
 from fastapi import APIRouter, HTTPException
 
 from .. import model_manager
-from ..catalog import CATALOG, SPEAKER_MODELS, runtime_available
+from ..catalog import CATALOG, SPEAKER_MODELS
 from ..events import broker
 from ..schemas import MessageResponse, ModelInfo
 from ..worker import worker
@@ -24,12 +24,6 @@ def download_model(name: str) -> MessageResponse:
     spec = CATALOG.get(name)
     if spec is None:
         raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
-    if not runtime_available(spec):
-        requirements = "requirements.txt" if spec.role == "diarization" else "requirements-transformers.txt"
-        raise HTTPException(
-            status_code=400,
-            detail=f"Install engine/{requirements} and restart to use this model.",
-        )
     if model_manager.is_downloaded(name):
         return MessageResponse(message=f"Model '{name}' is already downloaded")
     if model_manager.is_downloading(name):
@@ -50,11 +44,11 @@ def _in_use(aliases: list[str]) -> bool:
 
 @router.delete("/{name}", response_model=MessageResponse)
 def delete_model(name: str) -> MessageResponse:
-    if name not in model_manager.MODEL_REPOS:
+    if name not in model_manager.MODEL_FILES:
         raise HTTPException(status_code=404, detail=f"Unknown model '{name}'")
     if model_manager.is_downloading(name):
         raise HTTPException(status_code=409, detail="Model is currently downloading")
-    aliases = [n for n, repo in model_manager.MODEL_REPOS.items() if repo == model_manager.MODEL_REPOS[name]]
+    aliases = model_manager.aliases(name)
     if _in_use(aliases):
         raise HTTPException(status_code=409, detail="Model is used by an active or queued task")
     try:

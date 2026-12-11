@@ -18,6 +18,8 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { humanizeBytes } from "@/lib/format";
 
+const RUNTIMES = { cuda: "CUDA", vulkan: "Vulkan" } as const;
+
 function GpuStatus() {
   const { data, isLoading } = useQuery({
     queryKey: ["gpu"],
@@ -32,18 +34,20 @@ function GpuStatus() {
     );
   }
 
+  const runtime = data ? RUNTIMES[data.backend] : undefined;
+
   if (data?.available) {
     return (
       <Badge variant="secondary" className="gap-1">
         <Zap className="h-3 w-3" />
-        GPU: {data.device_count}× CUDA ({data.compute_type})
+        {data.devices.join(", ")} · {runtime}
       </Badge>
     );
   }
 
   return (
     <Badge variant="destructive" className="gap-1">
-      <Cpu className="h-3 w-3" /> No CUDA GPU available
+      <Cpu className="h-3 w-3" /> {runtime ? `No ${runtime} GPU available` : "No GPU available"}
     </Badge>
   );
 }
@@ -127,11 +131,6 @@ function ModelRow({
         <a href={model.model_url} target="_blank" rel="noreferrer" className="text-sm underline">
           Model card
         </a>
-        {!model.runtime_available && (
-          <p className="text-sm text-muted-foreground">
-            {model.role === "diarization" ? "Requires CUDA sherpa-onnx." : "Requires the Transformers runtime."}
-          </p>
-        )}
         {model.download_error && <p role="alert" className="text-sm text-destructive">{model.download_error}</p>}
         {downloading && progressPercent != null && (
           <div className="space-y-1">
@@ -173,7 +172,6 @@ function ModelRow({
           ) : (
             <Button
               size="sm"
-              disabled={!model.runtime_available}
               onClick={() => downloadMutation.mutate()}
             >
               <Download /> {model.download_error ? "Retry download" : "Download"}

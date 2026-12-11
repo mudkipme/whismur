@@ -3,6 +3,7 @@ from bisect import bisect_left, bisect_right
 from itertools import accumulate
 from pathlib import Path
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ import wave
 import numpy as np
 
 from .audio_chunks import decoded_wav
-from .segments import Segment
+from .config import settings
 
 
 class SpeakerLabels:
@@ -36,22 +37,6 @@ class SpeakerLabels:
         if best_speaker not in self.labels:
             self.labels[best_speaker] = f"Speaker {len(self.labels) + 1}"
         return self.labels[best_speaker]
-
-    def whisper_segments(self, segment) -> list[Segment]:
-        words = segment.words
-        if not words or "".join(word.word for word in words).strip() != segment.text.strip():
-            return [Segment(segment.start, segment.end, segment.text, self.speaker_at(segment.start, segment.end))]
-        cues: list[Segment] = []
-        for word in words:
-            speaker = cues[-1].speaker if cues and word.end <= word.start else self.speaker_at(word.start, word.end)
-            if cues and speaker == cues[-1].speaker:
-                cues[-1].end = max(cues[-1].end, word.end)
-                cues[-1].text += word.word
-            else:
-                cues.append(Segment(word.start, word.end, word.word, speaker))
-        if len(cues) == 1:
-            cues[0].start, cues[0].end = segment.start, segment.end
-        return cues
 
 
 def detect_speakers(path, model_files, check_cancel) -> SpeakerLabels:
@@ -91,14 +76,18 @@ def _detect(wav_path, segmentation_path, embedding_path):
     if samples.size == 0:
         return []
     samples /= 32768
+    threads = min(8, os.cpu_count() or 4)
+    provider = "cuda" if settings.backend == "cuda" else "cpu"
     config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
             pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=segmentation_path),
-            provider="cuda",
+            num_threads=threads,
+            provider=provider,
         ),
         embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
             model=embedding_path,
-            provider="cuda",
+            num_threads=threads,
+            provider=provider,
         ),
         clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.5),
     )

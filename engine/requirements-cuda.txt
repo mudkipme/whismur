@@ -1,0 +1,22 @@
+# NVIDIA backend. Install a CUDA-enabled torch wheel first:
+#   pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cu128
+-r requirements.txt
+
+# Whisper on CTranslate2. faster-whisper 1.2.1 pulls ctranslate2 4.8.x, which
+# targets CUDA 12 + cuDNN 9, matched by the CUDA 12.8 + cuDNN 9 base image.
+faster-whisper==1.2.1
+# Newer PyAV releases remove metadata_errors used by faster-whisper 1.2.1.
+av==16.1.0
+
+# Qwen3-ASR, Parakeet, Granite and the Qwen aligner.
+transformers==5.16.0
+torch==2.10.0
+torchaudio==2.10.0
+librosa>=0.11,<2
+
+# Local GPU speaker diarization (CUDA 12 + cuDNN 9).
+--find-links https://k2-fsa.github.io/sherpa/onnx/cuda.html
+sherpa-onnx==2.0.3+cuda12.cudnn9.onnxruntime1.28.2
+
+# Free-VRAM checks before loading a model.
+nvidia-ml-py==13.615.71

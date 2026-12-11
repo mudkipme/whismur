@@ -3,6 +3,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # cuda for NVIDIA, or vulkan for AMD and Intel (and smaller NVIDIA images).
+        BACKEND: cuda
+    # The vulkan backend is published as ghcr.io/mudkipme/whismur:latest-vulkan.
     image: ghcr.io/mudkipme/whismur:latest
     container_name: whismur
     ports:
@@ -13,7 +17,6 @@ services:
     environment:
       WHISMUR_DATA_DIR: /data
       WHISMUR_DEFAULT_MODEL: large-v3-turbo
-      WHISMUR_COMPUTE_TYPE: int8_float16
       WHISMUR_CHUNK_SECONDS: 20
     # NVIDIA GPU passthrough (requires the NVIDIA Container Toolkit).
     deploy:
@@ -23,6 +26,9 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+    # AMD or Intel GPU (vulkan backend): replace the deploy block above with
+    # devices:
+    #   - /dev/dri:/dev/dri
     restart: unless-stopped
 
 volumes:

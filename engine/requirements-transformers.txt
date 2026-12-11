@@ -1,6 +1,0 @@
-# Optional native ASR backends; install alongside requirements.txt.
-# Install a CUDA-enabled torch wheel first (see README).
-transformers==5.16.0
-torch==2.10.0
-torchaudio==2.10.0
-librosa>=0.11,<2

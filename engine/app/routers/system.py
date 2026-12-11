@@ -4,8 +4,8 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from ..config import settings
+from ..gpu import gpu_devices
 from ..schemas import GpuInfo, MessageResponse
-from ..transcriber import cuda_device_count
 from ..worker import worker
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -18,12 +18,8 @@ async def health() -> dict:
 
 @router.get("/gpu", response_model=GpuInfo)
 def gpu() -> GpuInfo:
-    count = cuda_device_count()
-    return GpuInfo(
-        available=count > 0,
-        device_count=count,
-        compute_type=settings.compute_type,
-    )
+    devices = [device.name for device in gpu_devices()]
+    return GpuInfo(available=bool(devices), backend=settings.backend, devices=devices)
 
 
 @router.post("/release-vram", response_model=MessageResponse)

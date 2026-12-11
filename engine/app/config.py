@@ -1,7 +1,9 @@
 """Engine configuration, read from ``WHISMUR_``-prefixed environment variables."""
 from __future__ import annotations
 
+from importlib.util import find_spec
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,11 +15,16 @@ class Settings(BaseSettings):
     data_dir: Path = Path("/data")
     """Shared data root; the engine only writes downloaded models under it."""
 
+    backend: Literal["cuda", "vulkan"] = Field(
+        default_factory=lambda: "cuda" if find_spec("faster_whisper") else "vulkan",
+    )
+    """Inference runtime: CUDA (NVIDIA) or Vulkan (any vendor). Set by the image."""
+
     default_model: str = "large-v3-turbo"
     compute_type: str = "int8_float16"
-    """CTranslate2 compute type; int8_float16 reduces Whisper's VRAM use."""
+    """CTranslate2 compute type for Whisper on CUDA; int8_float16 reduces VRAM use."""
     chunk_seconds: int = Field(default=20, ge=5, le=30)
-    """Bound Transformer inference memory; one audio chunk per batch."""
+    """Audio chunk length for Qwen, Parakeet and Granite; bounds inference memory."""
 
     idle_unload_seconds: int = 300
     """Free the model from VRAM after this many idle seconds (0 = never)."""

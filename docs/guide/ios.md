@@ -27,7 +27,7 @@ Both apps share the same privacy-first workflow—local transcription plus bring
 
 | | Self-hosted web app | iPhone & iPad app |
 | --- | --- | --- |
-| **Where it runs** | Docker container on a machine with an NVIDIA GPU (accessible from any browser) | Standalone on iPhone and iPad (iOS / iPadOS 26.0+) |
+| **Where it runs** | Docker container on a machine with an NVIDIA, AMD or Intel GPU (accessible from any browser) | Standalone on iPhone and iPad (iOS / iPadOS 26.0+) |
 | **Speech engine** | Downloadable open-weight models (Qwen3-ASR, Whisper, Parakeet, Granite) | Built-in on-device Apple Speech (downloaded per language from Apple) |
 | **Sources** | File upload, YouTube and yt-dlp URLs, browser microphone | Built-in background recorder, Files audio/video import, Share Sheet from Voice Memos and other apps |
 | **Speaker labels** | Voice-based speaker detection (pyannote + 3D-Speaker) | Optional pause-based estimated labels (not voice identification) |
