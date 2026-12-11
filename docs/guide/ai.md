@@ -37,7 +37,7 @@ You can write as many summaries as you like, for example with different template
 
 ### Templates
 
-The built-in templates are **Summary**, **Meeting minutes**, **Lecture notes**, **Interview**, **Action items** and **Brief**. Create your own under **AI → Templates**: describe what to write, and the model answers in Markdown, in the recording's language unless your prompt asks for another. Duplicate a built-in template to use it as a starting point.
+The built-in templates are **Smart notes**, **Meeting minutes**, **Lecture notes**, **Interview**, **Voice memo**, **Action items** and **Brief**. Create your own under **AI → Templates**: describe what to write, and the model answers in Markdown, in the recording's language unless your prompt asks for another. Duplicate a built-in template to use it as a starting point.
 
 ![Summary templates](/screenshots/ai-templates-light.webp){.screenshot .light-only}
 ![Summary templates](/screenshots/ai-templates-dark.webp){.screenshot .dark-only}

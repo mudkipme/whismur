@@ -5,90 +5,155 @@ import type { SummaryTemplate, SummaryTemplateInput } from "@whismur/shared";
 const BUILTIN_TEMPLATES: SummaryTemplate[] = [
   {
     id: "builtin:summary",
-    name: "Summary",
+    name: "Smart notes",
     builtin: true,
-    prompt: `Write a well-structured summary.
+    prompt: `Create thorough, well-structured Markdown notes.
 
 ## Overview
-Two to four sentences on what this recording is about and its outcome.
+2–4 sentences summarizing the context, main purpose, and key outcome.
 
-## Key points
-The main points in the order they came up, grouped under short headings when the recording covers several topics.
+## Key Takeaways
+- 4–8 high-signal bullets with **bold lead-ins** capturing the core facts, conclusions, or insights.
 
-## Takeaways
-Conclusions, decisions, or open questions, if any.`,
+## Detailed Notes
+Group the substance by theme using ### subheadings (not a chronological recap). Synthesize key arguments, reasoning, concrete numbers, dates, names, examples, and trade-offs.
+
+## Decisions
+- Finalized decisions or conclusions with brief rationale. (Omit if none.)
+
+## Action Items
+- [ ] Concrete next step — owner, deadline (omit owner or deadline when unstated; omit section if none).
+
+## Open Questions & Follow-ups
+- Unresolved questions, blockers, or deferred topics. (Omit if none.)
+
+Omit empty sections, avoid repetition, and never invent facts, owners, deadlines, or speaker identities.`,
   },
   {
     id: "builtin:meeting",
     name: "Meeting minutes",
     builtin: true,
-    prompt: `Write meeting minutes.
+    prompt: `Create actionable Markdown meeting minutes.
 
-## Overview
-One short paragraph: purpose of the meeting and the main outcome.
+## Executive Summary
+2–4 sentences covering the objective, core topics, and alignment reached.
 
 ## Participants
-The speakers and, where the transcript reveals it, their names or roles.
+- Speakers and their explicitly stated names or roles. (Omit if none are named in the recording.)
 
-## Discussion
-Each agenda topic as a heading with the arguments, data, and positions raised.
+## Key Decisions
+- Finalized decisions with rationale and agreed constraints. (Omit if none.)
 
-## Decisions
-A bullet list of what was decided.
+## Discussion by Topic
+Group by agenda item or theme using ### subheadings. Under each, capture proposals, supporting data/metrics, concerns or trade-offs, and current resolution.
 
-## Action items
-A checklist (\`- [ ] task — owner, due date\`), leaving out owner or date when nobody stated them.
+## Action Items
+- [ ] Concrete task starting with a verb — owner, deadline (omit owner or deadline when unstated; omit section if none).
 
-## Open questions
-Anything left unresolved.`,
+## Risks, Blockers & Open Questions
+- Unresolved issues, dependencies, or items deferred to later. (Omit if none.)
+
+Distinguish finalized decisions from proposals. Keep concrete figures and timelines; omit empty sections and never invent owners or unnamed speaker identities.`,
   },
   {
     id: "builtin:lecture",
     name: "Lecture notes",
     builtin: true,
-    prompt: `Write study notes for this lecture or talk.
+    prompt: `Turn this lecture, talk, or training recording into structured, high-yield study notes.
 
-## Topic
-What the lecture covers and its learning goals.
+## Topic & Core Thesis
+- **Subject:** Main topic and learning goals in 1–2 sentences.
+- **Central Takeaway:** Overarching lesson or argument.
 
-## Notes
-The main concepts in order, each with a heading, a clear explanation, and the examples the speaker used.
+## Concept Breakdown
+Organize logically by concept or module using ### subheadings. Include clear explanations, mechanisms, formulas or methods, comparisons, and the speaker's examples or case studies.
 
-## Key terms
-Terms and definitions introduced.
+## Key Terms
+- **Term:** Concise definition as presented by the speaker. (Omit if none.)
 
-## Review questions
-Five questions a student could use to test their understanding.`,
+## Key Insights & Applications
+- Core principles, nuances, pitfalls, or practical applications emphasized.
+
+## Review Questions
+- 3–5 self-test questions grounded strictly in the covered material.
+
+Preserve exact terminology, numbers, and examples. Omit empty sections and do not add outside knowledge unsupported by the recording.`,
   },
   {
     id: "builtin:interview",
     name: "Interview",
     builtin: true,
-    prompt: `Summarize this interview or conversation.
+    prompt: `Synthesize this interview, podcast, or user-research conversation into a structured report.
 
 ## Overview
-Who is talking (as far as the transcript reveals) and what the conversation is about.
+- **Context & Objective:** Purpose and core subject of the conversation.
+- **Participants:** Who is speaking and any explicitly stated roles or background. (Omit if unstated.)
 
-## Highlights
-The main questions and the substance of each answer.
+## Themes & Q&A
+Group by topic using ### subheadings. Capture the core questions explored, substantive answers, reasoning, concrete stories or examples, and expressed priorities or stances.
 
-## Notable quotes
-Up to five short verbatim quotes, each with its speaker and citation.
+## Key Insights, Pain Points & Needs
+- Key findings, recurring frustrations, motivations, and concrete metrics shared.
 
-## Insights
-What a reader should take away from the conversation.`,
+## Notable Quotes
+- 2–5 short verbatim excerpts capturing key stances, with speaker attribution when known. (Omit if none stand out.)
+
+## Follow-up Areas
+- Unanswered questions or threads worth probing next. (Omit if none.)
+
+Stay objective, distinguish questions from answers, omit empty sections, and never invent participant identities.`,
+  },
+  {
+    id: "builtin:memo",
+    name: "Voice memo",
+    builtin: true,
+    prompt: `Organize this personal voice memo or brainstorm into clean, coherent Markdown notes.
+
+## Core Idea
+1–2 sentences distilling the main thought, goal, or reason for the memo.
+
+## Structured Thoughts
+Group scattered or non-linear remarks into clear bullets with **bold lead-ins**. Remove rambling and repetition while keeping all specific details, ideas, and nuances.
+
+## Tasks & Reminders
+- [ ] Concrete to-dos, reminders, or follow-ups mentioned. (Omit if none.)
+
+## Open Threads
+- Unfinished ideas or questions to revisit later. (Omit if none.)
+
+Preserve the speaker's intent and details without adding outside advice or inventing commitments. Omit empty sections.`,
   },
   {
     id: "builtin:actions",
     name: "Action items",
     builtin: true,
-    prompt: `List every task, commitment, follow-up, and deadline mentioned, as a Markdown checklist (\`- [ ] task — owner, due date [#index]\`), grouped by owner when owners are known. Leave out owner or date when nobody stated them. If nothing actionable was said, say so in one sentence.`,
+    prompt: `Extract every task, commitment, follow-up, and deadline mentioned in the recording.
+
+## Action Items
+- [ ] Concrete task starting with a verb — owner, deadline (omit owner or deadline when unstated).
+Group tasks under ### subheadings by owner when owners are known. If nothing actionable was stated, say so in one sentence.
+
+## Decisions & Dependencies
+- Agreed commitments, blockers, or conditions affecting these tasks. (Omit if none.)
+
+Include only commitments or next steps actually stated in the recording. Omit empty sections and never invent owners, deadlines, or speaker identities.`,
   },
   {
     id: "builtin:brief",
     name: "Brief",
     builtin: true,
-    prompt: `Write a brief of at most five sentences that tells a busy reader what was said and why it matters. No headings.`,
+    prompt: `Create a fast, high-signal executive brief.
+
+## TL;DR
+- 3–5 crisp bullets summarizing what happened and why it matters.
+
+## Key Facts & Decisions
+- Essential numbers, facts, and finalized decisions only. (Omit if none.)
+
+## Action Items
+- [ ] Concrete next step — owner, deadline (omit owner or deadline when unstated; omit section if none).
+
+Keep it short and scannable while preserving essential specifics. Omit empty sections and never invent facts, owners, deadlines, or speaker identities.`,
   },
 ];
 

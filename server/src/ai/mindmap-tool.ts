@@ -37,14 +37,14 @@ const flatNode = obj({
   ),
 });
 
-const MINDMAP_GUIDE = `Your job is to turn the transcription into a compact mind map. Read all of it first: page through it with read_transcript at offsets 0, ${READ_LIMIT}, ${READ_LIMIT * 2}, and so on until every segment has been read.
+const MINDMAP_GUIDE = `Your job is to turn the transcription into a compact mind map in the recording's language and writing system. Group the main themes and concrete points. Read all of it first: page through it with read_transcript at offsets 0, ${READ_LIMIT}, ${READ_LIMIT * 2}, and so on until every segment has been read.
 
 Then call ${WRITE_MINDMAP} alone in its own turn with the flat node list:
 - title names what the recording is about (short plain text, no Markdown).
-- nodes is a flat array of 1 to ${MAX_NODES} items (aim for 8 to 20; fewer for short recordings).
+- nodes is a flat array of 1 to ${MAX_NODES} items (aim for 8 to 20; use fewer for short recordings and do not pad the map).
 - Root is 0. Give every node a unique positive integer id and list each parent before its children.
 - Use at most ${MAX_DEPTH} levels below the root and at most ${MAX_CHILDREN} children per parent.
-- Keep every label short plain text (at most ${MAX_LABEL} characters, no Markdown) in the language of the transcription.
+- Keep every label short plain text (at most ${MAX_LABEL} characters, no Markdown) in the language and writing system of the transcription.
 - Cite every leaf node with 1 to 3 zero-based segment indexes in refs (such as [42]); grouping nodes may pass [] and the app derives their refs and timestamps from their children. Never write timestamps in refs.
 The mind map is your answer: do not write it out as text.`;
 

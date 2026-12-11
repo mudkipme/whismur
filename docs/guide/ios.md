@@ -56,7 +56,7 @@ Both apps share the same privacy-first workflow—local transcription plus bring
 
 ### AI notes
 
-Turn transcripts into structured Markdown notes with six built-in templates—**Smart notes**, **Meeting minutes**, **Lecture & study**, **Interview & research**, **Voice memo** and **Concise brief**—or add your own named prompts in **Settings → Prompt Manager**.
+Turn transcripts into structured Markdown notes with seven built-in templates—**Smart notes**, **Meeting minutes**, **Lecture notes**, **Interview**, **Voice memo**, **Action items** and **Brief**—or add your own named prompts in **Settings → Prompt Manager**.
 
 - Tap any citation timestamp to inspect the original quote and play the matching audio.
 - Long recordings are read end to end before finalizing notes, and prior versions are preserved when you regenerate with another template or model.
