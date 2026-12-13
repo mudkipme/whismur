@@ -215,7 +215,7 @@ export class TaskStore {
   }
 
   list(): TaskRow[] {
-    return this.db.query<TaskRow, []>("SELECT * FROM tasks ORDER BY created_at DESC").all();
+    return this.db.query<TaskRow, []>("SELECT * FROM tasks ORDER BY created_at DESC, id").all();
   }
 
   update(id: string, fields: TaskUpdate): TaskRow | null {
@@ -252,10 +252,31 @@ export class TaskStore {
     return this.db.query("DELETE FROM tasks WHERE id = ?").run(id).changes > 0;
   }
 
-  segments(id: string): Segment[] {
+  segments(id: string, offset = 0, limit = -1): Segment[] {
     return this.db
-      .query<Segment, [string]>(`SELECT start_time AS "start", end_time AS "end", text, speaker FROM segments WHERE task_id = ? ORDER BY position`)
-      .all(id);
+      .query<Segment, [string, number, number]>(`SELECT start_time AS "start", end_time AS "end", text, speaker FROM segments WHERE task_id = ? ORDER BY position LIMIT ? OFFSET ?`)
+      .all(id, limit, offset);
+  }
+
+  searchSegments(query: string, taskId: string | undefined, offset: number, limit: number) {
+    const tasks = this.db.query<{ id: string; title: string }, [string | null, string | null]>(
+      `SELECT id, title FROM tasks WHERE status = 'completed' AND (? IS NULL OR id = ?) ORDER BY created_at DESC, id`,
+    );
+    const segments = this.db.query<Segment & { index: number }, [string]>(
+      `SELECT position AS "index", start_time AS "start", end_time AS "end", text, speaker
+       FROM segments WHERE task_id = ? ORDER BY position`,
+    );
+    const needle = query.normalize("NFKC").toLowerCase();
+    const matches = [];
+    for (const { id, title } of tasks.iterate(taskId ?? null, taskId ?? null)) {
+      for (const segment of segments.iterate(id)) {
+        if (!segment.text.normalize("NFKC").toLowerCase().includes(needle)) continue;
+        if (offset-- > 0) continue;
+        matches.push({ task_id: id, title, ...segment });
+        if (matches.length === limit) return matches;
+      }
+    }
+    return matches;
   }
 
   /** Active work cannot survive a restart; surface it as failed. */

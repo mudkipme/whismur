@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -236,3 +238,84 @@ test("restarts fail tasks that were in progress", async () => {
   instance = await createApp({ dataDir, engineUrl: engine.url.origin });
   expect(instance.services.store.get("abc")).toMatchObject({ status: "failed", error: "Interrupted by server restart" });
 });
+
+test("MCP discovers, searches and pages uploaded recordings over Streamable HTTP", async () => {
+  const { id } = await upload("tone.wav");
+  await waitFor(id, ["completed"]);
+  const http = Bun.serve({ port: 0, fetch: instance.app.fetch });
+  const client = new Client({ name: "test", version: "1" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", http.url)));
+    const { tools } = await client.listTools();
+    expect(tools.filter(tool => !tool.annotations?.readOnlyHint).map(tool => tool.name)).toEqual(["transcribe_url"]);
+    const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
+    expect((await call("list_models")).structuredContent).toMatchObject({ models: [{ name: "tiny" }] });
+    expect((await call("list_tasks", { title: "TONE" })).structuredContent).toMatchObject({ tasks: [{ id }] });
+    expect((await call("get_task", { task_id: id })).structuredContent).toMatchObject({ task: { status: "completed" } });
+    expect((await call("search_transcripts", { query: "HELLO" })).structuredContent).toMatchObject({
+      matches: [{ task_id: id, index: 0, ...segments[0] }],
+    });
+    expect((await call("read_transcript", { task_id: id, limit: 1 })).structuredContent).toMatchObject({
+      segments: [{ index: 0, ...segments[0] }], next_offset: 1,
+    });
+    expect((await call("read_transcript", { task_id: id, offset: 1 })).structuredContent).toMatchObject({
+      segments: [{ index: 1, ...segments[1] }], next_offset: null,
+    });
+    expect((await call("get_notes", { task_id: id })).structuredContent).toEqual({ summaries: [], mindmaps: [] });
+    expect((await call("get_task", { task_id: "missing" })).isError).toBe(true);
+    expect((await call("transcribe_url", { url: "file:///tmp/test" })).isError).toBe(true);
+    const failed = await call("transcribe_url", { url: "https://example.org/video", model: "unsupported" });
+    expect(failed.isError).toBe(true);
+    expect(JSON.stringify(failed.content)).toContain("not downloaded");
+  } finally {
+    await client.close();
+    http.stop(true);
+  }
+});
+
+test("MCP rejects foreign browser origins and standalone streams", async () => {
+  expect((await request("/mcp", { method: "POST", headers: { Origin: "https://example.org" } })).status).toBe(403);
+  expect((await request("/mcp")).status).toBe(405);
+});
+
+test.skipIf(!Bun.which("yt-dlp"))("MCP transcribes a media URL and searches across recordings", async () => {
+  const uploaded = await upload("tone.wav");
+  await waitFor(uploaded.id, ["completed"]);
+  const http = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      if (new URL(request.url).pathname === "/clip.mp4") return new Response(Bun.file(join(fixtures, "clip.mp4")));
+      return instance.app.fetch(request);
+    },
+  });
+  const client = new Client({ name: "test", version: "1" });
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL("/mcp", http.url)));
+    const call = (name: string, args: Record<string, unknown>) => client.callTool({ name, arguments: args });
+    const created = await call("transcribe_url", {
+      url: new URL("/clip.mp4", http.url).href, language: "en", speaker_labels: true,
+    });
+    expect(created.structuredContent).toMatchObject({
+      task: { source_type: "url", model: "tiny", language_hint: "en", speaker_labels: true },
+    });
+    const { id } = (created.structuredContent as { task: Task }).task;
+    const finished = await waitFor(id, ["completed", "failed"]);
+    expect(finished.error).toBeNull();
+    expect((await call("get_task", { task_id: id })).structuredContent).toMatchObject({ task: { status: "completed" } });
+    expect((await call("read_transcript", { task_id: id })).structuredContent).toMatchObject({ segments });
+    const query = { query: "hello", limit: 1 };
+    expect((await call("search_transcripts", query)).structuredContent).toMatchObject({
+      matches: [{ task_id: id }], next_offset: 1,
+    });
+    expect((await call("search_transcripts", { ...query, offset: 1 })).structuredContent).toMatchObject({
+      matches: [{ task_id: uploaded.id }], next_offset: null,
+    });
+    expect((await call("search_transcripts", { ...query, task_id: id })).structuredContent).toMatchObject({
+      matches: [{ task_id: id }], next_offset: null,
+    });
+  } finally {
+    await client.close();
+    http.stop(true);
+  }
+}, 15000);

@@ -37,6 +37,7 @@ Whismur turns recordings, videos and links into timestamped transcripts that you
 - **AI summaries** from built-in templates (meeting minutes, lecture notes, action items and more) or your own, with timestamps that point back to the recording.
 - **Mind maps** you can pan, zoom and fold, exportable as Markdown or SVG.
 - **Ask AI**: chat with a transcription and get answers that cite their sources.
+- **[MCP server](docs/guide/mcp.md)** at `http://localhost:8000/mcp` lets agents transcribe links, search across recordings and cite timestamped passages.
 - **Bring your own AI**: OpenAI, Anthropic, Google, OpenRouter and many more, by API key or subscription sign-in, or a local model through Ollama, LM Studio or any OpenAI-compatible server.
 - Light and dark themes, and a layout that works on your phone.
 

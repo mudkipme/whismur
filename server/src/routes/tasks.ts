@@ -74,12 +74,16 @@ export function taskRoutes({ store, engine, pipeline, hub, mediaDir, summaries, 
 
   app.get("/", (c) => c.json(store.list().map(serializeTask)));
 
-  app.post("/", async (c) => {
-    const body = await c.req.json<CreateUrlTask>().catch(() => null);
+  async function createUrl(body: CreateUrlTask | null) {
     const url = typeof body?.url === "string" ? body.url.trim() : "";
     if (!/^https?:\/\//i.test(url)) throw new HTTPException(400, { message: "An http(s) URL is required." });
     const options = await jobOptions(body!);
-    return c.json(create(newId(), "url", url, url, options, url), 201);
+    return create(newId(), "url", url, url, options, url);
+  }
+
+  app.post("/", async (c) => {
+    const body = await c.req.json<CreateUrlTask>().catch(() => null);
+    return c.json(await createUrl(body), 201);
   });
 
   // The request body is the raw file, streamed to disk. Options go in the query.
@@ -196,5 +200,5 @@ export function taskRoutes({ store, engine, pipeline, hub, mediaDir, summaries, 
     });
   });
 
-  return app;
+  return { app, createUrl };
 }

@@ -17,6 +17,7 @@ import { AiProviders } from "./ai/providers";
 import { SummaryService } from "./ai/summaries";
 import { TemplateStore } from "./ai/templates";
 import { aiRoutes, chatRoutes, mindmapRoutes, summaryRoutes } from "./routes/ai";
+import { handleMcp } from "./mcp";
 import { taskRoutes } from "./routes/tasks";
 
 export interface AppOptions {
@@ -89,7 +90,10 @@ export async function createApp({ dataDir, engineUrl, staticDir }: AppOptions) {
   );
   app.delete("/api/models/:name", (c) => engine.proxy(`/models/${encodeURIComponent(c.req.param("name"))}`, "DELETE"));
 
-  app.route("/api/tasks", taskRoutes(services));
+  const tasks = taskRoutes(services);
+  app.route("/api/tasks", tasks.app);
+  app.post("/mcp", (c) => handleMcp(c.req.raw, services, tasks.createUrl));
+  app.all("/mcp", (c) => c.body(null, 405, { Allow: "POST" }));
   app.route("/api/ai", aiRoutes(services));
   app.route("/api", summaryRoutes(services));
   app.route("/api", chatRoutes(services));

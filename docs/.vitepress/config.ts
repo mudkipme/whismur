@@ -28,6 +28,7 @@ export default defineConfig({
           { text: "iPhone & iPad app", link: "/guide/ios" },
           { text: "Transcribing", link: "/guide/transcribing" },
           { text: "Reading and exporting", link: "/guide/transcriptions" },
+          { text: "Connect an AI agent (MCP)", link: "/guide/mcp" },
           { text: "Choosing a model", link: "/guide/models" },
           { text: "AI features", link: "/guide/ai" },
           { text: "Troubleshooting", link: "/guide/troubleshooting" },
