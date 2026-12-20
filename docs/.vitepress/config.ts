@@ -4,7 +4,7 @@ const repo = "https://github.com/mudkipme/whismur";
 
 export default defineConfig({
   title: "Whismur",
-  description: "Private transcription on your own GPU or iPhone & iPad, with AI summaries, mind maps and chat.",
+  description: "Private transcription on your own GPU or on iPhone, iPad and Mac, with AI summaries, mind maps and chat.",
   base: process.env.DOCS_BASE || "/",
   cleanUrls: true,
   lastUpdated: true,
@@ -17,7 +17,8 @@ export default defineConfig({
     logo: "/logo.svg",
     nav: [
       { text: "Guide", link: "/guide/getting-started", activeMatch: "/guide/(?!ios$)" },
-      { text: "iPhone & iPad", link: "/guide/ios" },
+      { text: "iPhone, iPad & Mac", link: "/guide/ios" },
+      { text: "Privacy", link: "/privacy" },
       { text: "Reference", link: "/reference/configuration", activeMatch: "/reference/" },
     ],
     sidebar: [
@@ -25,7 +26,8 @@ export default defineConfig({
         text: "Guide",
         items: [
           { text: "Getting started", link: "/guide/getting-started" },
-          { text: "iPhone & iPad app", link: "/guide/ios" },
+          { text: "iPhone, iPad & Mac", link: "/guide/ios" },
+          { text: "App privacy", link: "/privacy" },
           { text: "Transcribing", link: "/guide/transcribing" },
           { text: "Reading and exporting", link: "/guide/transcriptions" },
           { text: "Connect an AI agent (MCP)", link: "/guide/mcp" },

@@ -3,8 +3,8 @@ layout: home
 
 hero:
   name: Whismur
-  text: Private transcription on your GPU or iPhone
-  tagline: Turn recordings, videos and links into searchable, timestamped transcripts. Summarize them, map them out and ask questions—self-hosted on your own GPU or on device on iPhone and iPad.
+  text: Private transcription for your recordings
+  tagline: Turn recordings, videos and links into searchable, timestamped transcripts. Summarize them, map them out and ask questions—self-hosted on your own GPU or on your iPhone, iPad or Mac.
   image:
     src: /logo.svg
     alt: Whismur
@@ -13,7 +13,7 @@ hero:
       text: Get started
       link: /guide/getting-started
     - theme: alt
-      text: iPhone & iPad
+      text: iPhone, iPad & Mac
       link: /guide/ios
     - theme: alt
       text: View on GitHub
@@ -52,12 +52,12 @@ import { VPButton } from "vitepress/theme";
 <section class="home-ios">
   <div class="home-ios-header">
     <div>
-      <h2>Also on iPhone &amp; iPad</h2>
-      <p>Record anywhere, share directly from Apple Voice Memos, and transcribe 100% on device with Apple Speech—no server or subscription needed. Requires iOS / iPadOS 26.0 or later.</p>
+      <h2>Whismur for iPhone, iPad &amp; Mac</h2>
+      <p>Record or import audio and video, then transcribe on device with Apple Speech. Five new recordings each month are free. Whismur Plus unlocks unlimited transcription with one purchase. Requires iOS, iPadOS or macOS 26 or later.</p>
     </div>
     <div class="home-ios-actions">
       <VPButton theme="brand" text="Join TestFlight beta" href="https://testflight.apple.com/join/Sr8vSe5b" />
-      <VPButton theme="alt" text="Explore iOS app &amp; Web comparison" href="/guide/ios" />
+      <VPButton theme="alt" text="App guide &amp; support" href="/guide/ios" />
     </div>
   </div>
   <div class="home-ios-grid">
