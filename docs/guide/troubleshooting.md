@@ -1,5 +1,9 @@
 # Troubleshooting
 
+::: tip Using Whismur on iPhone, iPad or Mac?
+See [App support](./ios#support) for Apple Speech downloads, restoring Whismur Plus, Trash and Apple device troubleshooting.
+:::
+
 ## "No CUDA GPU available"
 
 Whismur can't see your GPU from inside the container.

@@ -1,43 +1,37 @@
-# Transcribing
+# Recording and transcribing
 
-New transcriptions start from the **Tasks** page.
+Start new transcriptions from **Capture** on iPhone, iPad and Mac, or from **Tasks** on the self-hosted web app. Transcription runs locally—on device with Apple Speech, or on your own GPU—without needing an AI account.
 
 ## Sources
 
-**Upload**
-: Drop a file onto the form or click to browse. Anything ffmpeg can decode works: MP3, M4A, WAV, FLAC, OGG, MP4, MKV, MOV and more. Only the audio of a video is kept.
-
-**URL**
-: Paste a link to a video or audio page. Whismur downloads it with [yt-dlp](https://github.com/yt-dlp/yt-dlp), so YouTube and the [thousands of other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) it supports will work. The Docker image updates yt-dlp every time it is built.
-
 **Microphone**
-: Record directly in the browser, then transcribe the recording. Browsers only allow microphone access on `localhost` or over HTTPS, so reach Whismur through a reverse proxy with a certificate if you want to record from another device.
+: Record directly in both apps. On iPhone, iPad and Mac, Whismur monitors live microphone levels, lets you pause and resume anytime, keeps recording when your screen locks on iOS or from the live menu bar indicator on macOS (`⌘N`), and preserves unfinished drafts across app restarts until you save or discard them. On the self-hosted web app, browsers require `localhost` or HTTPS for microphone access.
+
+**Audio and video files**
+: Import one or more audio or video files—only the audio track is extracted and kept. On Apple devices, import via Files, drag and drop onto the window, press `⌘I` or use Finder's **Open With**. On the self-hosted web app, drop files onto the form or click to browse; anything ffmpeg can decode works (MP3, M4A, WAV, FLAC, OGG, MP4, MKV, MOV and more).
+
+**Share from Voice Memos** *(iPhone & iPad)*
+: Share recordings from Apple Voice Memos or other apps straight to Whismur via the iOS Share Sheet. Editable `.qta` recordings are converted automatically and imported the next time you open Whismur.
+
+**URL** *(self-hosted web app)*
+: Paste a link to a video or audio page. Whismur downloads it with [yt-dlp](https://github.com/yt-dlp/yt-dlp), so YouTube and the [thousands of other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md) it supports work out of the box. The Docker image updates yt-dlp every time it is built.
 
 ## Options
 
-**Model**
-: Only downloaded models can be picked. The first time you use a model it loads into GPU memory, which can take a little while. See [Choosing a model](./models).
+**Speech engine and model**
+: On iPhone, iPad and Mac, Whismur uses the built-in on-device Apple Speech engine. First-use language models download from Apple and run completely offline afterward. On the self-hosted web app, pick any downloaded GPU model from **Models** (the first run loads the model into GPU memory). See [Choosing a model](./models).
 
 **Language**
-: Auto-detect works well for most recordings. Pick English or Mandarin when you know the language and the model supports a hint; this avoids misdetection on short or noisy clips. Through the [API](/reference/api) you can pass any language code the model supports.
+: On Apple devices, select the spoken language explicitly in Settings for best accuracy. On the self-hosted web app, auto-detect works well for most recordings, or pick English or Mandarin when you know the language and the model supports a hint (through the [API](/reference/api) you can pass any language code the model supports).
 
-**Add speaker labels**
-: Tags each line with `Speaker 1`, `Speaker 2` and so on. This needs the two speaker detection models (**pyannote-segmentation-3.0** and **3dspeaker-eres2net**) from **Models**, and Qwen also needs **qwen3-forced-aligner-0.6b**. The option only appears for models with precise timestamps.
+**Speaker labels**
+: On the self-hosted web app, **Add speaker labels** tags each line with `Speaker 1`, `Speaker 2` and so on using voice-based speaker detection (**pyannote-segmentation-3.0** and **3dspeaker-eres2net**, plus **qwen3-forced-aligner-0.6b** for Qwen). On iPhone, iPad and Mac, you can turn on optional pause-based estimated speaker hints in **Settings** to visually separate turns in conversation (clearly marked as estimates, not voice identification).
 
-## Tasks
+## Tracking progress {#tasks}
 
-Work that isn't finished stays on the **Tasks** page. A task moves through these states:
-
-| Status | Meaning |
-| --- | --- |
-| Preparing | Downloading the link or storing the uploaded audio |
-| Queued | Waiting for the GPU; one task runs at a time |
-| Running | Being transcribed, with a progress bar |
-| Failed | Stopped with an error, shown on the task |
-| Cancelled | Stopped by you |
-
-Cancel a task while it runs, or delete a failed or cancelled one. Finished tasks move to **Transcriptions**.
+- **iPhone, iPad and Mac**: Follow transcription and AI jobs in **Activity** (and on your iOS Lock Screen via Live Activities). Pause, cancel, retry or resume unfinished work without losing progress. On macOS, Whismur prevents App Nap until jobs finish; on iOS, if the system pauses a background task, resume it anytime from **Activity**.
+- **Self-hosted web app**: Unfinished work stays on the **Tasks** page and moves through `Preparing`, `Queued` (waiting for the GPU, one task at a time), `Running`, `Failed` or `Cancelled`, then moves to **Transcriptions** once complete.
 
 ::: tip Long recordings
-Recordings of an hour or more are fine. Speaker detection processes the whole recording at once, so it needs more system memory for long files.
+Recordings of an hour or more are fine in both apps. On the self-hosted web app, voice-based speaker detection processes the whole recording at once, so it needs more system memory for long files.
 :::

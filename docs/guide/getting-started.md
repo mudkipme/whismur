@@ -1,9 +1,9 @@
-# Getting started
+# Self-hosted web app
 
-Whismur runs on your own machine as a single Docker container. Audio is transcribed locally on your GPU; nothing leaves your network unless you connect an AI provider for summaries, mind maps or chat.
+Whismur is also available as an open-source, self-hosted web app that runs on your own machine as a single Docker container. Audio is transcribed locally on your GPU; nothing leaves your network unless you connect an AI provider for summaries, mind maps or chat.
 
-::: tip Looking for iPhone & iPad?
-Whismur is also available as a standalone iPhone and iPad app that transcribes on device with Apple Speech—no server or GPU required. Join the beta on [TestFlight](https://testflight.apple.com/join/Sr8vSe5b) or see [iPhone & iPad app](./ios) for features and how it compares with the web app.
+::: tip Looking for iPhone, iPad & Mac?
+Whismur is available on the [App Store](https://apps.apple.com/app/whismur-recorder-ai-notes/id6807123741) as a native app for iPhone, iPad and Mac that transcribes privately on device with Apple Speech—no server or GPU required. See [Whismur for iPhone, iPad & Mac](./ios) for setup, iCloud Sync and how it compares with the self-hosted web app.
 :::
 
 ## Choose an image

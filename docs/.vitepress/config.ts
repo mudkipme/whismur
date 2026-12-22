@@ -4,7 +4,8 @@ const repo = "https://github.com/mudkipme/whismur";
 
 export default defineConfig({
   title: "Whismur",
-  description: "Private transcription on your own GPU or on iPhone, iPad and Mac, with AI summaries, mind maps and chat.",
+  description:
+    "Private on-device transcription for iPhone, iPad and Mac—also available as an open-source self-hosted web app—with cited AI notes, mind maps and chat.",
   base: process.env.DOCS_BASE || "/",
   cleanUrls: true,
   lastUpdated: true,
@@ -16,23 +17,33 @@ export default defineConfig({
   themeConfig: {
     logo: "/logo.svg",
     nav: [
-      { text: "Guide", link: "/guide/getting-started", activeMatch: "/guide/(?!ios$)" },
       { text: "iPhone, iPad & Mac", link: "/guide/ios" },
+      { text: "Guide", link: "/guide/transcribing", activeMatch: "/guide/(?!ios$)" },
       { text: "Privacy", link: "/privacy" },
       { text: "Reference", link: "/reference/configuration", activeMatch: "/reference/" },
     ],
     sidebar: [
       {
-        text: "Guide",
+        text: "Getting started",
         items: [
-          { text: "Getting started", link: "/guide/getting-started" },
           { text: "iPhone, iPad & Mac", link: "/guide/ios" },
-          { text: "App privacy", link: "/privacy" },
-          { text: "Transcribing", link: "/guide/transcribing" },
-          { text: "Reading and exporting", link: "/guide/transcriptions" },
-          { text: "Connect an AI agent (MCP)", link: "/guide/mcp" },
-          { text: "Choosing a model", link: "/guide/models" },
+          { text: "Self-hosted web app", link: "/guide/getting-started" },
+          { text: "Privacy policy", link: "/privacy" },
+        ],
+      },
+      {
+        text: "Features",
+        items: [
+          { text: "Recording & transcribing", link: "/guide/transcribing" },
+          { text: "Reading, organizing & exporting", link: "/guide/transcriptions" },
           { text: "AI features", link: "/guide/ai" },
+        ],
+      },
+      {
+        text: "Self-hosted server",
+        items: [
+          { text: "Choosing a model", link: "/guide/models" },
+          { text: "Connect an AI agent (MCP)", link: "/guide/mcp" },
           { text: "Troubleshooting", link: "/guide/troubleshooting" },
         ],
       },

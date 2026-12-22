@@ -77,4 +77,4 @@ bun install
 bun run dev
 ```
 
-Screenshots live in `docs/public/screenshots/`, each in a `-light` and a `-dark` variant. Changes to `docs/` on `main` deploy to GitHub Pages.
+Web app screenshots live in `docs/public/screenshots/` in `-light` and `-dark` variants, alongside App Store screenshots. Changes to `docs/` on `main` deploy to GitHub Pages.

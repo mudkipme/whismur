@@ -10,8 +10,8 @@
 
 <p align="center">
   <a href="https://whismur.carmel.works/">Documentation</a> ·
-  <a href="https://whismur.carmel.works/guide/getting-started">Getting started</a> ·
-  <a href="https://testflight.apple.com/join/Sr8vSe5b">iOS TestFlight</a> ·
+  <a href="https://apps.apple.com/app/whismur-recorder-ai-notes/id6807123741">App Store (iPhone, iPad &amp; Mac)</a> ·
+  <a href="https://whismur.carmel.works/guide/getting-started">Self-hosting guide</a> ·
   <a href="https://github.com/mudkipme/whismur/issues">Issues</a>
 </p>
 
@@ -27,6 +27,8 @@
 
 Whismur turns recordings, videos and links into timestamped transcripts that you can read along with, search, export as subtitles, and explore with AI. Transcription runs locally on your NVIDIA, AMD or Intel GPU, so your audio never leaves your machine.
 
+Also available as a native app for [iPhone, iPad and Mac on the App Store](https://apps.apple.com/app/whismur-recorder-ai-notes/id6807123741).
+
 ## Features
 
 - **Any source**: upload audio or video, paste a link from YouTube or any site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports, or record from your microphone.
@@ -34,8 +36,8 @@ Whismur turns recordings, videos and links into timestamped transcripts that you
 - **Speaker labels** that tell who said what.
 - **Export** to TXT, SRT or VTT, and download the stored audio.
 - **Modern speech models**: Qwen3-ASR, Whisper, Parakeet and Granite, downloaded with one click. Auto-detects the language.
-- **AI summaries** from built-in templates (meeting minutes, lecture notes, action items and more) or your own, with timestamps that point back to the recording.
-- **Mind maps** you can pan, zoom and fold, exportable as Markdown or SVG.
+- **AI summaries** from seven built-in templates (Smart notes, Meeting minutes, Lecture notes, Interview, Voice memo, Action items and Brief) or your own, with timestamps that point back to the recording.
+- **Mind maps** you can pan, zoom and fold (or read as an outline), exportable as Markdown or SVG.
 - **Ask AI**: chat with a transcription and get answers that cite their sources.
 - **[MCP server](docs/guide/mcp.md)** at `http://localhost:8000/mcp` lets agents transcribe links, search across recordings and cite timestamped passages.
 - **Bring your own AI**: OpenAI, Anthropic, Google, OpenRouter and many more, by API key or subscription sign-in, or a local model through Ollama, LM Studio or any OpenAI-compatible server.
@@ -61,45 +63,43 @@ docker run -d --name whismur --device /dev/dri \
   ghcr.io/mudkipme/whismur:latest-vulkan
 ```
 
-Open <http://localhost:8000>, download a model from **Models**, and start transcribing from **Tasks**. The [getting started guide](https://whismur.carmel.works/guide/getting-started) compares the two images and covers Docker Compose, model choice and updates.
+Open <http://localhost:8000>, download a model from **Models**, and start transcribing from **Tasks**. The [self-hosting guide](https://whismur.carmel.works/guide/getting-started) compares the two images and covers Docker Compose, model choice and updates.
 
 > [!WARNING]
 > Whismur has no login. Anyone who can reach it can read your transcriptions and use your connected AI providers, so keep it on a trusted network or behind an authenticating reverse proxy.
 
-## iPhone & iPad app
+## iPhone, iPad & Mac app
 
-Whismur is also available as a standalone app for iPhone and iPad (**iOS / iPadOS 26.0 or later**), currently in beta on [TestFlight](https://testflight.apple.com/join/Sr8vSe5b).
+Whismur is available on the [App Store](https://apps.apple.com/app/whismur-recorder-ai-notes/id6807123741) for iPhone, iPad and Apple Silicon Mac (**iOS, iPadOS or macOS 26.0 or later**).
 
-Record in the background, share recordings straight from Apple Voice Memos or Files, transcribe 100% on device with Apple Speech, and turn transcripts into cited AI notes, interactive mind maps, and Ask AI chats using your own AI provider—with no server or subscription required.
+Record in the background, share recordings straight from Apple Voice Memos or import audio and video files, transcribe 100% on device with Apple Speech, sync across devices with iCloud, and turn transcripts into cited AI notes, interactive mind maps and Ask AI chats using your own AI provider—with no server or subscription required. Five new recordings each month are free, or unlock unlimited transcriptions across iPhone, iPad and Mac with a one-time **Whismur Plus** purchase (**$9.99 for a limited time**).
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/public/screenshots/ios-library-dark.webp">
-    <img src="docs/public/screenshots/ios-library-light.webp" alt="Whismur for iOS Library" width="280">
-  </picture>
+  <img src="docs/public/screenshots/app-iphone-library.webp" alt="Whismur for iPhone Library" width="280">
 </p>
 
-### Web app vs. iPhone & iPad
+### Web app vs. iPhone, iPad & Mac
 
-The two apps work independently (Whismur for iOS stores everything on device and does not connect to or sync with a self-hosted server):
+Both apps share the same core workflow—local transcription, synced playback, seven built-in and custom AI templates with clickable citations, interactive mind maps with outline view and SVG/Markdown export, multi-chat Ask AI, and bring-your-own AI providers (API keys, supported account sign-ins and local OpenAI-compatible servers). They run independently and do not sync with each other. The main differences are:
 
-| | Self-hosted web app | iPhone & iPad app |
+| | Self-hosted web app | iPhone, iPad & Mac |
 | --- | --- | --- |
-| **Speech engine** | Open-weight models on your GPU (Qwen3-ASR, Whisper, Parakeet, Granite) | On-device Apple Speech (works offline once language models download) |
-| **Sources** | File upload, YouTube / yt-dlp links, browser microphone | Background recorder, Files audio/video import, Share Sheet from Voice Memos |
-| **Speaker labels** | Voice-based speaker detection | Optional pause-based estimated labels |
-| **Editing & organization** | Read-only transcripts, title search | Inline passage corrections with revision history, folders, full-text transcript search, Trash |
-| **AI & providers** | Summaries, mind maps, Ask AI via API keys, subscription sign-ins or local servers | AI notes (optional auto-summarize), mind maps, Ask AI with AI Suggestions via Keychain API keys or local OpenAI-compatible servers |
-| **Exports** | TXT, SRT, VTT, stored audio; Markdown/SVG mind maps | TXT, SRT, JSON archive; SVG/outline mind maps |
+| **Speech engine** | Open-weight GPU models (Qwen3-ASR, Whisper, Parakeet, Granite) in Docker | Built-in on-device Apple Speech (works offline once language downloads) |
+| **Capture extras** | YouTube & yt-dlp URLs | Background/lock-screen recorder, Voice Memos Share Sheet, Finder Open With |
+| **Speaker labels** | Voice-based speaker detection (pyannote + 3D-Speaker) | Optional pause-based estimated labels (not voice ID) |
+| **Editing & library** | Read-only transcripts, title search (full-text search via MCP) | Inline corrections with revision history, folders, full-text search, Trash |
+| **AI & exports** | Local LLM GPU sharing, VTT & stored audio export, REST API & MCP server | Auto-summarize, role context, AI Suggestions, JSON archive export, Keychain credentials |
+| **Pricing & sync** | Free & open source (MIT); self-managed Docker data volume | 5 free/month; Whismur Plus one-time purchase ($9.99 limited time); optional iCloud Sync |
 
-See the [iPhone & iPad app guide](https://whismur.carmel.works/guide/ios) for the full feature list.
+See the [iPhone, iPad & Mac guide](https://whismur.carmel.works/guide/ios) for details and support.
 
 ## Documentation
 
-- [iPhone & iPad app](https://whismur.carmel.works/guide/ios)
-- [Transcribing](https://whismur.carmel.works/guide/transcribing) and [reading and exporting](https://whismur.carmel.works/guide/transcriptions)
-- [Choosing a model](https://whismur.carmel.works/guide/models)
+- [iPhone, iPad & Mac](https://whismur.carmel.works/guide/ios) and [privacy policy](https://whismur.carmel.works/privacy)
+- [Self-hosted web app](https://whismur.carmel.works/guide/getting-started)
+- [Recording & transcribing](https://whismur.carmel.works/guide/transcribing) and [reading, organizing & exporting](https://whismur.carmel.works/guide/transcriptions)
 - [AI features](https://whismur.carmel.works/guide/ai)
+- [Choosing a model](https://whismur.carmel.works/guide/models) and [MCP server](https://whismur.carmel.works/guide/mcp)
 - [Troubleshooting](https://whismur.carmel.works/guide/troubleshooting)
 - [Configuration](https://whismur.carmel.works/reference/configuration) and the [REST API](https://whismur.carmel.works/reference/api)
 
